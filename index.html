@@ -430,7 +430,7 @@ async function pullConfig(force){
   try{
     const base=S.sync.url.replace(/\/$/,'')+'/rest/v1/',h=srvHeaders(S.sync.key);
     const tmo=(pr)=>Promise.race([pr,new Promise((_,rj)=>setTimeout(()=>rj(new Error('timeout')),8000))]);
-    const [g,o,rm,pp]=await tmo(Promise.all([fetch(base+'grille?select=id,name,pts,price,combo,stock,reserve,engage,sort,categorie&order=sort',{headers:h}),fetch(base+'objectifs?select=ym,points,cible_rapide,cible_moyenne,cible_lente,nouveaux_clients',{headers:h}),fetch(base+'remuneration?select=fixe,taux,taux_accel,garantie,garantie_jusqu_a',{headers:h}),fetch(base+'parametres_publics?select=tel_caisse,nom_caisse,visites_jour',{headers:h})]));
+    const [g,o,rm,pp]=await tmo(Promise.all([fetch(base+'grille?select=id,name,pts,price,combo,stock,reserve,engage,sort,categorie&order=sort',{headers:h}),fetch(base+'objectifs?select=ym,points,cible_rapide,cible_moyenne,cible_lente,nouveaux_clients',{headers:h}),fetch(base+'remuneration?select=fixe,taux,taux_accel,garantie,garantie_jusqu_a',{headers:h}),fetch(base+'parametres_publics?select=tel_caisse,nom_caisse,visites_jour,excel_au',{headers:h})]));
     if(!g.ok||!o.ok)return;
     const rows=await g.json(),objs=await o.json();
     if(Array.isArray(rows)&&rows.length){
@@ -540,7 +540,7 @@ async function login(){
     const r=await fetch(SERVER_URL+'/functions/v1/portefeuille',{method:'POST',headers:{'Content-Type':'application/json','apikey':SERVER_KEY},body:JSON.stringify({vendor:setup.pick,pin})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.error||('Erreur '+r.status));
-    init(j.vendor,j);await rememberPin(pin);setup={vendors:setup.vendors,pick:null,err:null,busy:false};render();pullConfig(true);
+    init(j.vendor,j);S.excelAu=j.excel_au||null;await rememberPin(pin);setup={vendors:setup.vendors,pick:null,err:null,busy:false};render();pullConfig(true);
     toast(S.clients.length+' clients téléchargés');
   }catch(e){setup.busy=false;setup.err=navigator.onLine?e.message:'Pas de connexion internet';render()}
 }
@@ -628,7 +628,7 @@ function perfView(){
   <section class="card"><b>Mes mois</b><div style="overflow-x:auto;margin-top:6px"><table class="num" style="border-collapse:collapse;width:100%;min-width:520px;font-size:13px">
     <thead><tr style="color:var(--muted);font-size:11.5px;text-align:center"><th style="text-align:left;padding:4px 5px">Mois</th><th>Pts validés</th><th>% objectif</th><th>Caisses R / M / L</th><th>Payé sous 14 j</th><th>Clients payés</th><th>Nouveaux clients</th><th>Salaire (formule)</th></tr></thead><tbody>
     ${months.map(m0=>{const r=monthPerf(m0),o2=objective(m0),pc=r.v/o2*100;return `<tr style="border-top:1px solid var(--line)"><td style="padding:6px 5px;font-weight:600;white-space:nowrap">${ymLabel(m0)}</td><td ${td}><b class="pts">${fp(r.v)}</b></td><td ${td}><span class="chip ${pc>=100?'c-ok':pc>=70?'c-warn':'c-bad'}">${Math.round(pc)} %</span></td><td ${td}>${fq(r.cR)} / ${fq(r.cM)} / ${fq(r.cL)}</td><td ${td}>${r.pct14==null?'-':Math.round(r.pct14)+' %'}</td><td ${td}>${r.cl.size}</td><td ${td}>${m0<'2026-11'?'-':newCli(m0).ok.length+' / '+cibleNew(m0)}</td><td ${td}>${fmt(salaire(S.remu,m0,r.v,o2,false).total)}</td></tr>`}).join('')}
-    </tbody></table></div><small class="muted">Avant novembre 2026, les ventes viennent du fichier Excel ; un crédit marqué « Payé » y compte comme payé à temps.</small></section>
+    </tbody></table></div><small class="muted">Jusqu'au ${dShort((S.params&&S.params.excel_au)||S.excelAu||'2026-11-26')}, les ventes viennent du fichier Excel ; un crédit marqué « Payé » y compte comme payé à temps.</small></section>
   </div></div>`;
 }
 function homeDay(){
@@ -652,7 +652,7 @@ function homeDay(){
   const feuName={g:'Vert',y:'Jaune',r:'Rouge'};
   const cib=(S.cibles&&S.cibles[ym])||CIB0;
   const prodRows=Object.entries(st.byP).sort((a,b)=>b[1].pts-a[1].pts).map(([id,b])=>`<div class="row"><div class="main"><b>${esc(P(id).name)}</b><small>${fp(P(id).pts)} pts / caisse</small></div><div class="end num"><b>${fq(b.q)}</b> <small class="muted">caisses</small><div class="pts">${fp(b.pts)} pts</div></div></div>`).join('');
-  return `<div class="layout2"><div class="col-a">
+  return `${excelNew()?`<section class="card hstack" style="justify-content:space-between;background:var(--warn-soft);border-color:transparent"><span style="font-size:13px"><b>Nouvelles ventes Excel</b> jusqu'au ${dShort(S.params.excel_au)} : entre ton PIN pour mettre ton portefeuille à jour.</span><button class="btn sm" data-act="askrelogin">Mettre à jour</button></section>`:''}<div class="layout2"><div class="col-a">
   <section class="card hero">
     <div class="month-nav"><span class="lbl">Points ${MOIS[m-1]} ${y}</span><span class="hstack"><button data-act="mprev" aria-label="Mois précédent">‹</button><button data-act="mnext" aria-label="Mois suivant" ${isCur?'disabled':''}>›</button></span></div>
     <div class="big num">${fp(st.valide)} <small>/ ${fmt(obj)} pts</small></div>
@@ -927,9 +927,16 @@ function offlineSaleSheet(){
     <button class="btn" data-act="offok">Enregistrer la vente (confirmée par appel)</button><div id="offmsg"></div></div>
   <button class="btn ghost" data-act="close">Annuler</button>`);
 }
+// Nouvel import Excel : remplace l'historique Excel du téléphone, garde tout ce qui a été fait dans l'app
+function mergeExcel(j){if(!j||!Array.isArray(j.orders))return 0;
+  const hist=j.orders.filter(o=>o.src==='hist'),before=S.orders.filter(o=>o.src==='hist').length;
+  S.orders=S.orders.filter(o=>o.src!=='hist').concat(hist);
+  const have=new Set(S.clients.map(c=>c.id));(j.clients||[]).forEach(c=>{if(!have.has(c.id))S.clients.push({...c,logs:c.logs||[],next:c.next||null})});
+  S.excelAu=j.excel_au||S.excelAu||null;return Math.max(0,hist.length-before)}
+const excelNew=()=>S&&S.params&&S.params.excel_au&&S.params.excel_au>(S.excelAu||'');
 function reloginSheet(){
-  openSheet(`<div class="sheet-head"><h2>Recevoir les confirmations</h2><button class="close" data-act="close" aria-label="Fermer">×</button></div>
-  <div class="card stack"><p class="muted" style="margin:0;font-size:13px">Entre ton PIN une fois. Tes ventes et tes clients restent sur ce téléphone ; l'app pourra recevoir les paiements confirmés par la caisse.</p>
+  openSheet(`<div class="sheet-head"><h2>${excelNew()?'Mettre à jour mon portefeuille':'Recevoir les confirmations'}</h2><button class="close" data-act="close" aria-label="Fermer">×</button></div>
+  <div class="card stack"><p class="muted" style="margin:0;font-size:13px">Entre ton PIN. Tes ventes et tes clients restent sur ce téléphone${excelNew()?' ; l\'app reçoit les ventes Excel jusqu\'au '+dShort(S.params.excel_au)+' et les paiements confirmés par la caisse':' ; l\'app pourra recevoir les paiements confirmés par la caisse'}.</p>
   <label class="f">PIN de ${esc(S.vendor)}<input id="rpin" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label>
   <button class="btn" data-act="relogin">Valider</button><div id="rmsg"></div></div>`);
   setTimeout(()=>{const i=$('#rpin');i&&i.focus()},50);
@@ -1014,7 +1021,7 @@ document.addEventListener('click',e=>{
       .catch(e=>{$('#smsg').innerHTML='<span style="color:var(--bad)">'+esc(e.message)+'</span>'});break}
     case 'relogin':{const pin=($('#rpin').value||'').trim();if(!pin)return;$('#rmsg').innerHTML='<span class="muted">Vérification…</span>';
       fetch(SERVER_URL+'/functions/v1/portefeuille',{method:'POST',headers:{'Content-Type':'application/json','apikey':SERVER_KEY},body:JSON.stringify({vendor:S.vendor,pin})})
-      .then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{if(!ok)throw new Error(j.error||'Erreur');rememberPin(pin);S.token=j.token;S.sync.sessionErr=null;S.seenDec={};save();closeSheet();toast('Session ouverte');pullDecisions(true);renderView()})
+      .then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{if(!ok)throw new Error(j.error||'Erreur');rememberPin(pin);S.token=j.token;S.sync.sessionErr=null;S.seenDec={};const n=mergeExcel(j);save();closeSheet();toast(n?'Portefeuille mis à jour : '+n+' vente(s) Excel':'Session ouverte');pullDecisions(true);renderView()})
       .catch(e=>{$('#rmsg').innerHTML='<span style="color:var(--bad)">'+esc(navigator.onLine?e.message:'Pas de connexion internet')+'</span>'});break}
     case 'savenew':{const name=$('#nname').value.trim();if(!name){toast('Le nom est obligatoire');return}
       const c={id:'c_'+uid(),name,phone:$('#nphone').value.trim(),zone:$('#nzone').value.trim(),vend:S.vendor,note:'',status:$('#nstat').value,logs:[],next:null,app:1};
@@ -1137,7 +1144,7 @@ function dirStats(M,ym){
   return {vend:Object.values(vend).sort((a,b)=>b.valide-a.valide),objM,perDay,cib,cibN:M.cibN[ym]??10};
 }
 
-// Mois passés : historique Excel (jusqu'au 6 nov. 2026) + ventes saisies dans l'app, par agent et par mois
+// Mois passés : historique Excel (jusqu'au dernier import) + ventes saisies dans l'app, par agent et par mois
 // Agrégat mensuel par agent : historique Excel + ventes de l'app (points validés = confirmés par la caisse)
 const lastDays=(ym,n)=>{const [y,m]=ym.split('-').map(Number),dim=new Date(y,m,0).getDate();return d=>+d.slice(8,10)>dim-n};
 function monthAgg(M){
@@ -1161,7 +1168,7 @@ function dirMonths(M){
   const months=[...new Set(Object.values(agg).map(a=>a.ym))].sort().reverse();
   if(!months.length)return '<div class="card empty">Aucun mois à afficher.</div>';
   const cur=t.slice(0,7);
-  return `<p class="muted" style="margin:0;font-size:12.5px">Points validés et marge sur les ventes payées seulement (grille actuelle). Cash libéré = prix d'achat des caisses lentes vendues et payées. Clients lentes : clients différents qui ont acheté une huile lente (écart vs mois précédent, cible +3). % pts 5 derniers jours : au-dessus de 35 %, vérifier un remplissage de fin de mois. Salaire = formule actuelle (fixe ${fmt(M.remu.fixe)} + points × ${String(M.remu.taux).replace('.',',')} HTG, ${String(M.remu.taux_accel).replace('.',',')} HTG au-delà de l'objectif si ${fmt(M.objMarge)} HTG de marge) ; avant décembre 2026, c'est une simulation. Jusqu'au 6 novembre 2026 : Liste Commande (Excel). Ensuite : ventes saisies dans l'app. Marge = prix de vente - prix d'achat. Visible par la Direction seulement.</p>`+months.map(ym=>{
+  return `<p class="muted" style="margin:0;font-size:12.5px">Points validés et marge sur les ventes payées seulement (grille actuelle). Cash libéré = prix d'achat des caisses lentes vendues et payées. Clients lentes : clients différents qui ont acheté une huile lente (écart vs mois précédent, cible +3). % pts 5 derniers jours : au-dessus de 35 %, vérifier un remplissage de fin de mois. Salaire = formule actuelle (fixe ${fmt(M.remu.fixe)} + points × ${String(M.remu.taux).replace('.',',')} HTG, ${String(M.remu.taux_accel).replace('.',',')} HTG au-delà de l'objectif si ${fmt(M.objMarge)} HTG de marge) ; avant décembre 2026, c'est une simulation. Jusqu'au ${dShort((D.data&&D.data.parametres&&D.data.parametres.excel_au)||'2026-11-26')} : Liste Commande (Excel). Ensuite : ventes saisies dans l'app. Marge = prix de vente - prix d'achat. Visible par la Direction seulement.</p>`+months.map(ym=>{
     const rows=Object.values(agg).filter(a=>a.ym===ym).sort((a,b)=>b.pts-a.pts),obj=M.obj[ym]||440,cb=M.cib[ym]||CIB0,[y,m]=ym.split('-').map(Number);
     const tot=rows.reduce((s,a)=>({pts:s.pts+a.pts,marge:s.marge+a.marge,vente:s.vente+a.vente,cases:s.cases+a.cases}),{pts:0,marge:0,vente:0,cases:0});
     const td='style="padding:6px 5px;text-align:center;white-space:nowrap"';
