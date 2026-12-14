@@ -337,7 +337,7 @@ function init(vendor,pf){
     token:pf.token||null,seenDec:pf.seenDec||{},tour:null,tourOut:[],visitsPlanned:{},outbox:[],sync:{url:SERVER_URL,key:SERVER_KEY,last:null},seen:{}};
   save();
 }
-function op(type,payload){S.outbox.push({id:uid(),vendor:S.vendor,type,payload,at:new Date().toISOString()});save();trySync()}
+function op(type,payload){const id=uid();(S.seenOps=S.seenOps||{})[id]=1;S.outbox.push({id,vendor:S.vendor,type,payload,at:new Date().toISOString()});save();trySync()}
 const P=id=>S.products.find(p=>p.id===id)||{name:id,pts:0,price:0};
 // Disponible pour ce vendeur = stock dépôt - réserve Direction - commandes à livrer (serveur) - ses ventes pas encore envoyées
 function dispoLine(pid,q,a){const pc=a>0?Math.min(100,q/a*100):100,full=q>=a;
@@ -445,6 +445,17 @@ async function pullConfig(force){
   }catch(e){}
 }
 // Confirmations / refus de paiement faits par la caisse (Gesmane)
+// Ce que le vendeur a fait sur ses AUTRES appareils (ventes, clients, suivis) : ajouté ici sans doublon
+function mergeOps(ops){if(!Array.isArray(ops)||!S)return 0;S.seenOps=S.seenOps||{};let n=0;
+  ops.forEach(x=>{if(!x||!x.id||S.seenOps[x.id])return;const p=x.payload||{};
+    if(x.type==='client.cree'){if(p.id&&!C(p.id)){S.clients.push({logs:[],next:null,...p,vend:S.vendor});n++}}
+    else if(x.type==='client.update'){const c=C(p.id);if(c){const {id,...r}=p;Object.assign(c,r)}}
+    else if(x.type==='client.suivi'){const c=C(p.cid);if(c){c.logs=c.logs||[];if(!c.logs.some(l=>l.date===p.date&&l.type===p.type&&(l.note||'')===(p.note||''))){const {cid,next,...l}=p;c.logs.push(l);if(next!==undefined)c.next=next;n++}}}
+    else if(x.type==='vente.creee'){if(p.id&&!S.orders.some(o=>o.id===p.id)){S.orders.push({...p,vend:S.vendor,src:'app'});n++}}
+    else if(x.type==='vente.payee'){const o=S.orders.find(o=>o.id===p.id);if(o&&!o.paidAt){o.paidAt=p.at;o.refusedAt=null;n++}}
+    else if(x.type==='vente.livree'){const o=S.orders.find(o=>o.id===p.id);if(o&&o.status!=='livree'){o.status='livree';o.deliveredAt=p.at;n++}}
+    S.seenOps[x.id]=1});
+  if(n)save();return n}
 let pullingDec=false;
 async function pullDecisions(force){
   if(!S||!S.token||pullingDec||!navigator.onLine)return;
@@ -459,6 +470,7 @@ async function pullDecisions(force){
       j.decisions.forEach(d=>{const k=d.id+'|'+d.statut+'|'+d.at;if(S.seenDec[k])return;S.seenDec[k]=1;const o=S.orders.find(x=>x.id===d.id);if(!o)return;
         if(d.statut==='confirme'){o.confirmedAt=d.at;o.refusedAt=null;nC++}else{o.paidAt=null;o.confirmedAt=null;o.refusedAt=d.at;nR++}});
       if(Array.isArray(j.nouveaux)){S.nouveaux=j.nouveaux;S.nouveauxAt=new Date().toISOString()}
+      const nOps=mergeOps(j.ops);if(nOps&&document.getElementById('view')&&!document.getElementById('scrim'))renderView();
       S.sync.decAt=Date.now();S.sync.sessionErr=null;save();
       if(nC||nR){if(document.getElementById('view'))renderView();toast([nC?nC+' paiement(s) confirmé(s) par la caisse':'',nR?nR+' refusé(s)':''].filter(Boolean).join(' · '))}
     }
@@ -475,17 +487,19 @@ async function trySync(){
   syncing=true;
   try{
     const batch=S.outbox.slice(0,200);
-    const res=await fetch(S.sync.url.replace(/\/$/,'')+'/rest/v1/operations',{method:'POST',
-      headers:{...srvHeaders(S.sync.key),'Prefer':'resolution=ignore-duplicates,return=minimal'},
-      body:JSON.stringify(batch.map(b=>({id:b.id,vendor:b.vendor,type:b.type,payload:b.payload,created_at:b.at})))});
+    const res=await fetch(S.sync.url.replace(/\/$/,'')+'/rest/v1/rpc/push_operations',{method:'POST',
+      headers:srvHeaders(S.sync.key),
+      body:JSON.stringify({ops:batch.map(b=>({id:b.id,vendor:b.vendor,type:b.type,payload:b.payload,created_at:b.at}))})});
     if(res.ok){const ids=new Set(batch.map(b=>b.id));S.outbox=S.outbox.filter(b=>!ids.has(b.id));S.sync.last=new Date().toISOString();S.sync.err=null;save();if(batch.some(b=>b.type.startsWith('vente.')))setTimeout(()=>pullConfig(true),800)}
-    else{S.sync.err='Erreur serveur '+res.status;save()}
+    else{let m='';try{m=(await res.json()).message||''}catch(e){}S.sync.err='Erreur serveur '+res.status+(m?' : '+m:'');save()}
   }catch(e){S.sync.err='Serveur injoignable';save()}
   syncing=false;renderTop();
   if(S.outbox.length&&!S.sync.err)setTimeout(trySync,500);
 }
 addEventListener('online',()=>{renderTop();trySync()});
 addEventListener('offline',renderTop);
+// Toutes les minutes : renvoie ce qui reste à envoyer et récupère ce que les autres appareils ont fait
+setInterval(()=>{if(!S||!navigator.onLine)return;if(S.outbox.length){S.sync.err=null;trySync()}else pullDecisions(false)},60e3);
 
 /* ---------- UI state ---------- */
 let cView='list',mapF={client:true,prospect:true};
