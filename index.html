@@ -819,16 +819,18 @@ function sellView(){
   const c=cart.cid?C(cart.cid):null;
   const lines=Object.entries(cart.q).filter(([,q])=>q>0);
   const amt=lines.reduce((s,[id,q])=>s+q*P(id).price,0),pts=lines.reduce((s,[id,q])=>s+q*P(id).pts,0),cases=lines.reduce((s,[,q])=>s+q,0);
-  const prods=S.products.filter(p=>p.active!==false).sort((a,b)=>b.pts-a.pts||(a.sort??0)-(b.sort??0));
+  const all=S.products.filter(p=>p.active!==false).sort((a,b)=>b.pts-a.pts||(a.sort??0)-(b.sort??0));
+  const inStock=p=>avail(p.id)>0||(cart.q[p.id]||0)>0;
+  const prods=all.filter(inStock),outs=all.filter(p=>!inStock(p));
   const k=c?clientInfo(c):null;
   return `<h2 style="font-size:20px">Nouvelle vente</h2><div class="layout2 sell"><div class="col-a">
   <section class="card stack">
     ${c?`<div class="hstack"><div style="flex:1;min-width:0"><b>${esc(c.name)}</b><div class="muted" style="font-size:12.5px">${esc(c.zone||'')}${k.credit?' · crédit ouvert '+fmt(k.credit)+' HTG':''}</div></div><button class="btn sm ghost" data-act="pickclient">Changer</button></div>`
       :`<button class="btn sec full" data-act="pickclient">Choisir le client</button>`}
-    ${k&&k.top.length?`<div class="hstack" style="font-size:12.5px"><span class="muted">Habituel :</span>${k.top.map(([pid])=>`<button class="chip c-info" style="border:0" data-act="addq" data-id="${pid}" data-d="1">+ ${esc(P(pid).name)}</button>`).join('')}</div>`:''}
+    ${k&&k.top.filter(([pid])=>avail(pid)>0).length?`<div class="hstack" style="font-size:12.5px"><span class="muted">Habituel :</span>${k.top.filter(([pid])=>avail(pid)>0).map(([pid])=>`<button class="chip c-info" style="border:0" data-act="addq" data-id="${pid}" data-d="1">+ ${esc(P(pid).name)}</button>`).join('')}</div>`:''}
   </section>
   <section class="card"><div class="rows">${prods.map(p=>{const q=cart.q[p.id]||0;return `<div class="row prod ${q?'has':''}"><div class="main"><b>${esc(p.name)} ${catChip(p.categorie)}</b><small><span class="pts">${fp(p.pts)} pts</span> · ${fmt(p.price)} HTG</small>${(()=>{const a=avail(p.id);if(a===Infinity)return '';return a<=0&&!q?'<div><span class="chip c-bad">Rupture : 0 disponible</span></div>':dispoLine(p.id,q,a)})()}</div>
-    <div class="step"><button data-act="addq" data-id="${p.id}" data-d="-1" aria-label="Retirer une caisse">−</button><input inputmode="decimal" data-qin="${p.id}" value="${q||''}" placeholder="0" aria-label="Caisses ${esc(p.name)}"><button data-act="addq" data-id="${p.id}" data-d="1" aria-label="Ajouter une caisse" ${q>=avail(p.id)?'disabled style="opacity:.35"':''}>+</button></div></div>`}).join('')}</div></section>
+    <div class="step"><button data-act="addq" data-id="${p.id}" data-d="-1" aria-label="Retirer une caisse">−</button><input inputmode="decimal" data-qin="${p.id}" value="${q||''}" placeholder="0" aria-label="Caisses ${esc(p.name)}"><button data-act="addq" data-id="${p.id}" data-d="1" aria-label="Ajouter une caisse" ${q>=avail(p.id)?'disabled style="opacity:.35"':''}>+</button></div></div>`}).join('')||'<div class="empty">Aucune huile disponible pour le moment.</div>'}</div>${outs.length?`<small class="muted" style="display:block;margin-top:10px">En rupture (pas disponibles) : ${outs.map(p=>esc(p.name)).join(', ')}</small>`:''}</section>
   </div><div class="col-b">
   <section class="card stack">
     <b>Paiement</b>
