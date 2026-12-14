@@ -1130,15 +1130,16 @@ function dirModel(){
     else if(op.type==='vente.creee'){if(p.date>=lim120)vol[p.cid]=(vol[p.cid]||0)+(p.lines||[]).reduce((s2,l)=>s2+(+l.qty||0),0);if(p.gps)visits.push({vendor:op.vendor,date:p.date,cid:p.cid,lat:p.gps[0],lng:p.gps[1],kind:'Vente',amt:oAmt(p)})}
     else if(op.type==='client.suivi'&&p.gps)visits.push({vendor:op.vendor,date:p.date,cid:p.cid,lat:p.gps[0],lng:p.gps[1],kind:p.type||'Suivi'});
   });
-  return {geo,meta,vol,visits,grid,obj,cib,orders:Object.values(orders),names,newClients,qbo:d.qbo,cost,hist:d.historique||[],remu,vp,mouv:d.mouvements||[],dettes:d.dettes_fournisseurs||[],objMarge:+remu.marge_min||125000,nouv:d.nouveaux_clients||[],cibN:Object.fromEntries((d.objectifs||[]).map(o=>[o.ym,o.nouveaux_clients!=null?+o.nouveaux_clients:10]))};
+  return {geo,meta,vol,visits,grid,obj,cib,orders:Object.values(orders),histO:(d.hist_orders||[]).filter(o=>!orders[o.id]).map(o=>({...o,lines:o.lines.map(l=>({...l,pts:l.pts??(+(grid[l.pid]||{}).pts||0)}))})),excelAu:d.excel_au||null,names,newClients,qbo:d.qbo,cost,hist:d.historique||[],remu,vp,mouv:d.mouvements||[],dettes:d.dettes_fournisseurs||[],objMarge:+remu.marge_min||125000,nouv:d.nouveaux_clients||[],cibN:Object.fromEntries((d.objectifs||[]).map(o=>[o.ym,o.nouveaux_clients!=null?+o.nouveaux_clients:10]))};
 }
 const oPts=o=>o.lines.reduce((s,l)=>s+l.qty*(l.pts||0),0);
 const oAmt=o=>o.lines.reduce((s,l)=>s+l.qty*(l.price||0),0);
 function oState(o,t){if(o.paidAt){if(days(o.date,o.paidAt)>DELAI)return 'perdu';return o.confirmedAt?'valide':'aconfirmer'}return days(o.date,t)<=DELAI?'attente':'perdu'}
 function dirStats(M,ym){
+  M.allO=M.allO||M.orders.concat(M.histO||[]);
   const t=today(),objM=M.obj[ym]||440,perDay=Math.round(objM/26),vend={};
   const get=v=>vend[v]||(vend[v]={v,valide:0,attente:0,perdu:0,cases:0,amt:0,byP:{},today:0,late:[],lateAmt:0,newC:0,orders:0,clients:new Set(),catV:{},catA:{},margeV:0,cashL:0,clL:new Set(),tard:[]});
-  M.orders.forEach(o=>{
+  M.allO.forEach(o=>{
     const st0=oState(o,t),st=st0==='aconfirmer'?'attente':st0;
     if(o.pay==='credit'&&!o.paidAt&&days(o.date,t)>DELAI){const g=get(o.vend);g.late.push(o);g.lateAmt+=oAmt(o)}
     if(o.date.slice(0,7)!==ym)return;
@@ -1150,7 +1151,7 @@ function dirStats(M,ym){
   M.nouv.filter(x=>x.ym===ym).forEach(x=>{const g=get(x.vendor);if(x.paye)g.newC++;else g.newA=(g.newA||0)+1});
   const cib=M.cib[ym]||CIB0;
   Object.values(vend).forEach(g=>{
-    const paid=M.orders.filter(o=>o.vend===g.v&&o.date.slice(0,7)===ym&&(o.paidAt||days(o.date,t)>DELAI));
+    const paid=M.allO.filter(o=>o.vend===g.v&&o.date.slice(0,7)===ym&&(o.paidAt||days(o.date,t)>DELAI));
     g.encPct=paid.length?paid.filter(o=>o.paidAt&&o.confirmedAt&&days(o.date,o.paidAt)<=DELAI).length/paid.length*100:null;
     g.accelOk=g.valide>=objM&&g.margeV>=+M.remu.marge_min&&(g.encPct??0)>=+M.remu.pct_paye_min;g.sal=salaire(M.remu,ym,g.valide,objM,g.accelOk);
     g.feu=g.today>=perDay?'g':g.today>=perDay*0.7?'y':'r';
@@ -1438,7 +1439,7 @@ function dirRender(){
     <div class="hstack"><button class="btn sec" data-act="dapplysug">Appliquer les suggestions</button><button class="btn" data-act="dsavegrid">Publier la grille</button></div></section>`;
   }
   v.innerHTML=`<div class="seg">${tabs.map(([k,l])=>`<button data-act="dtab" data-f="${k}" class="${D.tab===k?'on':''}">${l}</button>`).join('')}</div>
-   <div class="hstack" style="justify-content:space-between;font-size:12.5px"><span class="muted">${D.loading?'Chargement…':D.fetchedAt?'Données du '+new Date(D.fetchedAt).toLocaleString('fr-FR'):''}${M.qbo?' · QuickBooks connecté ('+esc(M.qbo.environment)+')':' · QuickBooks non connecté'}</span><button class="btn sm ghost" data-act="dreload">Actualiser</button></div>
+   <div class="hstack" style="justify-content:space-between;font-size:12.5px"><span class="muted">${D.loading?'Chargement…':D.fetchedAt?'Données du '+new Date(D.fetchedAt).toLocaleString('fr-FR'):''}${M.excelAu?' · ventes Excel jusqu\'au '+dShort(M.excelAu):''}${M.qbo?' · QuickBooks connecté ('+esc(M.qbo.environment)+')':' · QuickBooks non connecté'}</span><button class="btn sm ghost" data-act="dreload">Actualiser</button></div>
    ${D.err?`<div class="card" style="color:var(--bad)">${esc(D.err)}</div>`:''}${body}
    <button class="btn ghost" data-act="dlogout">Fermer la session Direction</button>`;
   if(D.tab==='carte')initDirMap(M);else if(MAP){try{MAP.remove()}catch(e){}MAP=null}
