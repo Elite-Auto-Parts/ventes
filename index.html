@@ -310,7 +310,7 @@ const gmaps=(lat,lng)=>`https://www.google.com/maps/dir/?api=1&destination=${lat
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Math.round(n).toLocaleString('fr-FR').replace(/ | /g,' ');
-const fp=n=>{const r=Math.round(n*2)/2;return (Number.isInteger(r)?fmt(r):fmt(Math.floor(r))+',5')};
+const fp=n=>{const r=Math.round(n*100)/100;if(Number.isInteger(r))return fmt(r);const t=Math.abs(r).toFixed(2).replace(/0$/,'').split('.');return (r<0?'-':'')+fmt(+t[0])+','+t[1]};
 const fq=n=>Number.isInteger(n)?String(n):String(Math.round(n*10)/10).replace('.',',');
 const iso=d=>{const x=new Date(d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
 const today=()=>iso(new Date());
