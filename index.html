@@ -347,8 +347,8 @@ function avail(pid){const p=P(pid);if(p.stock==null)return Infinity;const pend=(
 const C=id=>S.clients.find(c=>c.id===id);
 
 /* ---------- règles de points ---------- */
-// Les points comptent seulement si la vente est payée dans les 14 jours (plan, p. 10).
-const DELAI=14;
+// Les points comptent seulement si la vente est payée dans les 15 jours.
+const DELAI=15;
 const CAT={rapide:['Rapide','c-ok'],moyenne:['Moyenne','c-warn'],lente:['Lente','c-bad']};
 const catChip=c=>CAT[c]?`<span class="chip ${CAT[c][1]}" style="font-size:10.5px">${CAT[c][0]}</span>`:'';
 const CORDER={lente:0,moyenne:1,rapide:2};
@@ -364,6 +364,9 @@ const dispoChips=c=>{const ps=S.products.filter(p=>p.active!==false&&(p.categori
 const catBars=(have,cib,extra,dispo)=>['rapide','moyenne','lente'].map(c=>{const q=have[c]||0,t=cib[c]||0,pc=t?Math.min(100,q/t*100):100;return `<div class="row" style="align-items:flex-start"><div class="main"><b>${CAT[c][0]}</b>${extra&&extra[c]?`<small> · +${fq(extra[c])} en attente</small>`:''}<div class="mini-bar"><span class="${q>=t?'done':''}" style="width:${pc}%"></span></div>${dispo?`<small class="muted" style="display:block;margin-top:6px">Disponible (caisses) :</small>${dispoChips(c)}`:''}</div><div class="end num"><b>${fq(q)}</b><small class="muted"> / ${t} caisses</small></div></div>`}).join('');
 function orderPts(o){return o.lines.reduce((s,l)=>s+l.qty*(l.pts??P(l.pid).pts),0)}
 function orderAmt(o){return o.lines.reduce((s,l)=>s+l.qty*(l.price||P(l.pid).price),0)}
+// Paiements partiels (acomptes) : le client peut payer un crédit en plusieurs fois
+function paidSum(o){return (o.payments||[]).reduce((s,x)=>s+(+x.amt||0),0)}
+function resteDu(o){return o.paidAt?0:Math.max(0,Math.round(orderAmt(o)-paidSum(o)))}
 function orderCases(o){return o.lines.reduce((s,l)=>s+l.qty,0)}
 function ptsState(o){
   if(o.status==='annulee')return 'annulee';
@@ -415,7 +418,7 @@ function alerts(){
   S.orders.filter(o=>o.status==='attente').forEach(o=>A.push({kind:'commande',lvl:'warn',oid:o.id,cid:o.cid,title:(C(o.cid)||{}).name||'Client',text:'Commande en attente de livraison · '+fq(orderCases(o))+' caisses · '+dShort(o.date),sort:0.5}));
   S.orders.filter(o=>o.pay==='credit'&&!o.paidAt&&o.status!=='annulee').forEach(o=>{
     const d=days(o.date,t),left=DELAI-d;
-    if(left<=4&&left>=0)A.push({kind:'credit',lvl:'bad',oid:o.id,cid:o.cid,title:(C(o.cid)||{}).name||'Client',text:fmt(orderAmt(o))+' HTG à encaisser · '+(left===0?"dernier jour":left+' j restants')+' pour garder '+fp(orderPts(o))+' pts',sort:0.2});
+    if(left<=4&&left>=0)A.push({kind:'credit',lvl:'bad',oid:o.id,cid:o.cid,title:(C(o.cid)||{}).name||'Client',text:fmt(resteDu(o))+' HTG à encaisser · '+(left===0?"dernier jour":left+' j restants')+' pour garder '+fp(orderPts(o))+' pts',sort:0.2});
   });
   return A.sort((a,b)=>a.sort-b.sort);
 }
@@ -452,6 +455,7 @@ function mergeOps(ops){if(!Array.isArray(ops)||!S)return 0;S.seenOps=S.seenOps||
     else if(x.type==='client.update'){const c=C(p.id);if(c){const {id,...r}=p;Object.assign(c,r)}}
     else if(x.type==='client.suivi'){const c=C(p.cid);if(c){c.logs=c.logs||[];if(!c.logs.some(l=>l.date===p.date&&l.type===p.type&&(l.note||'')===(p.note||''))){const {cid,next,...l}=p;c.logs.push(l);if(next!==undefined)c.next=next;n++}}}
     else if(x.type==='vente.creee'){if(p.id&&!S.orders.some(o=>o.id===p.id)){S.orders.push({...p,vend:S.vendor,src:'app'});n++}}
+    else if(x.type==='vente.acompte'){const o=S.orders.find(o=>o.id===p.id);if(o){o.payments=o.payments||[];if(!o.payments.some(y=>y.pid===p.pid)){o.payments.push({pid:p.pid,amt:+p.amt||0,at:p.at});n++}}}
     else if(x.type==='vente.payee'){const o=S.orders.find(o=>o.id===p.id);if(o&&!o.paidAt){o.paidAt=p.at;o.refusedAt=null;n++}}
     else if(x.type==='vente.livree'){const o=S.orders.find(o=>o.id===p.id);if(o&&o.status!=='livree'){o.status='livree';o.deliveredAt=p.at;n++}}
     S.seenOps[x.id]=1});
@@ -554,7 +558,7 @@ async function login(){
     const r=await fetch(SERVER_URL+'/functions/v1/portefeuille',{method:'POST',headers:{'Content-Type':'application/json','apikey':SERVER_KEY},body:JSON.stringify({vendor:setup.pick,pin})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.error||('Erreur '+r.status));
-    init(j.vendor,j);S.excelAu=j.excel_au||null;await rememberPin(pin);setup={vendors:setup.vendors,pick:null,err:null,busy:false};render();pullConfig(true);
+    init(j.vendor,j);S.excelAu=j.excel_au||null;S.seenOps=j.seenOps||{};await rememberPin(pin);setup={vendors:setup.vendors,pick:null,err:null,busy:false};render();pullConfig(true);
     toast(S.clients.length+' clients téléchargés');
   }catch(e){setup.busy=false;setup.err=navigator.onLine?e.message:'Pas de connexion internet';render()}
 }
@@ -641,7 +645,7 @@ function perfView(){
     <small class="muted">Entre parenthèses : le mois passé du 1er au ${dShort(sameDay)}.</small></section>
   ${feuHistory()}
   <section class="card"><b>Mes mois</b><div style="overflow-x:auto;margin-top:6px"><table class="num" style="border-collapse:collapse;width:100%;min-width:520px;font-size:13px">
-    <thead><tr style="color:var(--muted);font-size:11.5px;text-align:center"><th style="text-align:left;padding:4px 5px">Mois</th><th>Pts validés</th><th>% objectif</th><th>Caisses R / M / L</th><th>Payé sous 14 j</th><th>Clients payés</th><th>Nouveaux clients</th><th>Salaire (formule)</th></tr></thead><tbody>
+    <thead><tr style="color:var(--muted);font-size:11.5px;text-align:center"><th style="text-align:left;padding:4px 5px">Mois</th><th>Pts validés</th><th>% objectif</th><th>Caisses R / M / L</th><th>Payé sous 15 j</th><th>Clients payés</th><th>Nouveaux clients</th><th>Salaire (formule)</th></tr></thead><tbody>
     ${months.map(m0=>{const r=monthPerf(m0),o2=objective(m0),pc=r.v/o2*100;return `<tr style="border-top:1px solid var(--line)"><td style="padding:6px 5px;font-weight:600;white-space:nowrap">${ymLabel(m0)}</td><td ${td}><b class="pts">${fp(r.v)}</b></td><td ${td}><span class="chip ${pc>=100?'c-ok':pc>=70?'c-warn':'c-bad'}">${Math.round(pc)} %</span></td><td ${td}>${fq(r.cR)} / ${fq(r.cM)} / ${fq(r.cL)}</td><td ${td}>${r.pct14==null?'-':Math.round(r.pct14)+' %'}</td><td ${td}>${r.cl.size}</td><td ${td}>${m0<'2026-11'?'-':newCli(m0).ok.length+' / '+cibleNew(m0)}</td><td ${td}>${fmt(salaire(S.remu,m0,r.v,o2,false).total)}</td></tr>`}).join('')}
     </tbody></table></div><small class="muted">Jusqu'au ${dShort((S.params&&S.params.excel_au)||S.excelAu||'2026-11-26')}, les ventes viennent du fichier Excel ; un crédit marqué « Payé » y compte comme payé à temps.</small></section>
   </div></div>`;
@@ -704,7 +708,7 @@ function homeDay(){
     <div class="hero-grid">
       <div><b class="num">${fp(st.attente)}</b><small>pts en attente${st.aconf?' (dont '+fp(st.aconf)+' à confirmer par la caisse)':''}</small></div>
       <div><b class="num">${fq(st.cases)}</b><small>caisses vendues</small></div>
-      <div><b class="num">${fp(st.perdu)}</b><small>pts perdus (payé après 14 j)</small></div>
+      <div><b class="num">${fp(st.perdu)}</b><small>pts perdus (payé après 15 j)</small></div>
     </div>
   </section>
   ${salaryCard(st,obj)}
@@ -717,7 +721,7 @@ function homeDay(){
       <div class="feu"><small><span class="dot ${f1}"></span>Points du jour</small><b class="num">${fp(todayPts)}</b><small>vert ≥ ${perDay}</small></div>
       <div class="feu"><small><span class="dot ${f2||'c-mute'}" style="${f2?'':'background:var(--line)'}"></span>Visites</small><b class="num">${visits} / ${planned||'–'}</b><small>clients vus (vente ou suivi)</small>
         </div>
-      <div class="feu"><small><span class="dot ${f3}"></span>Encaissement</small><b class="num">${late.length}</b><small>${late.length?'crédit(s) en retard (> 14 j)':'tout est à jour'}</small>${oldLate?`<small class="muted" style="display:block;margin-top:2px">+ ${oldLate} crédit(s) de plus de 60 j à relancer</small>`:''}</div>
+      <div class="feu"><small><span class="dot ${f3}"></span>Encaissement</small><b class="num">${late.length}</b><small>${late.length?'crédit(s) en retard (> 15 j)':'tout est à jour'}</small>${oldLate?`<small class="muted" style="display:block;margin-top:2px">+ ${oldLate} crédit(s) de plus de 60 j à relancer</small>`:''}</div>
     </div>
   </section>`:''}
   <div class="sec-title">Nouveaux clients Elite</div>
@@ -887,11 +891,12 @@ function orderRow(o,actions=true){
   let act='';
   if(actions){
     if(o.status==='attente')act+=`<button class="btn sm okb" data-act="deliver" data-id="${o.id}">Livrée</button> `;
-    if(o.pay==='credit'&&!o.paidAt&&o.status!=='annulee')act+=`<button class="btn sm" data-act="paid" data-id="${o.id}">Payé</button>`;
+    if(o.pay==='credit'&&!o.paidAt&&o.status!=='annulee')act+=`<button class="btn sm" data-act="paid" data-id="${o.id}">${paidSum(o)>0?'Encaisser le reste':'Encaisser'}</button>`;
   }
   return `<div class="row"><div class="main"><b>${actions?esc(c?c.name:'Client'):dShort(o.date)+' · '+pay}</b>
    <small>${actions?dShort(o.date)+' · '+pay+' · ':''}${o.lines.map(l=>fq(l.qty)+' '+esc(P(l.pid).name)).join(', ')}</small>
    <div class="hstack" style="margin-top:4px">${chip}${o.status==='attente'?'<span class="chip c-warn">À livrer</span>':''}${o.pay==='credit'&&!o.paidAt&&st==='attente'?`<span class="chip c-mute">${left} j pour payer</span>`:''}${o.src==='hist'?'':'<span class="chip c-mute">Saisie app</span>'}</div>
+   ${o.pay==='credit'&&!o.paidAt&&paidSum(o)>0?`<div style="margin-top:6px;font-size:12.5px">Déjà payé <span style="color:var(--ok);font-weight:700">${fmt(paidSum(o))}</span> · reste <span style="color:var(--bad);font-weight:700">${fmt(resteDu(o))} HTG</span><div class="mini-bar" style="margin-top:4px"><span style="width:${Math.min(100,paidSum(o)/orderAmt(o)*100)}%"></span></div></div>`:''}
    ${act?`<div class="hstack" style="margin-top:6px">${act}</div>`:''}</div>
    <div class="end num"><b>${fmt(orderAmt(o))}</b><div class="pts" style="font-size:13px">${fp(orderPts(o))} pts</div></div></div>`;
 }
@@ -900,7 +905,7 @@ function ordersView(){
   const F={attente:o=>o.status==='attente',credit:o=>o.pay==='credit'&&!o.paidAt&&o.status!=='annulee',mois:o=>o.date.slice(0,7)===t.slice(0,7),tout:()=>true};
   const lab={attente:'À livrer',credit:'Crédits à encaisser',mois:'Ce mois',tout:'Tout'};
   const list=S.orders.filter(F[oFilter]).sort((a,b)=>a.date<b.date?1:-1);
-  const credTot=S.orders.filter(F.credit).reduce((s,o)=>s+orderAmt(o),0);
+  const credTot=S.orders.filter(F.credit).reduce((s,o)=>s+resteDu(o),0);
   return `<h2 style="font-size:20px">Commandes</h2>
   <div class="seg">${Object.keys(F).map(k=>`<button data-act="of" data-f="${k}" class="${oFilter===k?'on':''}">${lab[k]}<span class="n">${S.orders.filter(F[k]).length}</span></button>`).join('')}</div>
   ${oFilter==='credit'?`<div class="card hstack" style="justify-content:space-between"><span class="muted">Total à encaisser</span><b class="num" style="color:var(--bad)">${fmt(credTot)} HTG</b></div>`:''}
@@ -976,6 +981,16 @@ function mergeExcel(j){if(!j||!Array.isArray(j.orders))return 0;
   const have=new Set(S.clients.map(c=>c.id));(j.clients||[]).forEach(c=>{if(!have.has(c.id))S.clients.push({...c,logs:c.logs||[],next:c.next||null})});
   S.excelAu=j.excel_au||S.excelAu||null;return Math.max(0,hist.length-before)}
 const excelNew=()=>S&&S.params&&S.params.excel_au&&S.params.excel_au>(S.excelAu||'');
+function paySheet(id){const o=S.orders.find(x=>x.id===id);if(!o)return;const c=C(o.cid),tot=orderAmt(o),deja=paidSum(o),r=resteDu(o),left=DELAI-days(o.date,today());
+  openSheet(`<div class="sheet-head"><h2>Encaisser</h2><button class="close" data-act="close" aria-label="Fermer">×</button></div>
+  <div class="card stack"><b>${esc(c?c.name:'Client')}</b><small class="muted">Crédit du ${dShort(o.date)} · ${o.lines.map(l=>fq(l.qty)+' '+esc(P(l.pid).name)).join(', ')}</small>
+   <div class="kv" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div><b class="num">${fmt(tot)}</b><small>total HTG</small></div><div><b class="num" style="color:var(--ok)">${fmt(deja)}</b><small>déjà payé</small></div><div><b class="num" style="color:var(--bad)">${fmt(r)}</b><small>reste à payer</small></div></div>
+   ${(o.payments||[]).length?`<div class="rows">${o.payments.map(x=>`<div class="row"><div class="main"><span>${dShort(x.at)}</span></div><div class="end num">${fmt(x.amt)} HTG</div></div>`).join('')}</div>`:''}
+   <label class="f">Montant reçu aujourd'hui (HTG)<input id="payamt" inputmode="numeric" value="${r}"></label>
+   <div class="hstack"><button class="btn sm ghost" data-act="payall" data-id="${o.id}">Tout le reste (${fmt(r)})</button></div>
+   <button class="btn" data-act="paysave" data-id="${o.id}">Enregistrer le paiement</button><div id="paymsg"></div>
+   <small class="muted">Le client peut payer en plusieurs fois. Les ${fp(orderPts(o))} pts sont validés quand tout est payé ${left>=0?'avant le '+dShort(addDays(o.date,DELAI))+' ('+left+' j restants)':'(délai de 15 jours dépassé : pas de points)'}.</small></div>`);
+  setTimeout(()=>{const i=$('#payamt');if(i){i.focus();i.select()}},60)}
 function reloginSheet(){
   openSheet(`<div class="sheet-head"><h2>${excelNew()?'Mettre à jour mon portefeuille':'Recevoir les confirmations'}</h2><button class="close" data-act="close" aria-label="Fermer">×</button></div>
   <div class="card stack"><p class="muted" style="margin:0;font-size:13px">Entre ton PIN. Tes ventes et tes clients restent sur ce téléphone${excelNew()?' ; l\'app reçoit les ventes Excel jusqu\'au '+dShort(S.params.excel_au)+' et les paiements confirmés par la caisse':' ; l\'app pourra recevoir les paiements confirmés par la caisse'}.</p>
@@ -1038,7 +1053,15 @@ document.addEventListener('click',e=>{
       toast(o.pay==='credit'?`Vente enregistrée · ${fp(pts)} pts en attente de paiement`:`Vente enregistrée · ${fp(pts)} pts dès que la caisse confirme`);
       tab=o.status==='attente'?'orders':'home';if(tab==='orders')oFilter='attente';renderView();scrollTo(0,0);break}
     case 'deliver':{const o=S.orders.find(x=>x.id===id);o.status='livree';o.deliveredAt=today();op('vente.livree',{id,at:o.deliveredAt});toast('Commande marquée livrée');renderView();break}
-    case 'paid':{const o=S.orders.find(x=>x.id===id);o.paidAt=today();op('vente.payee',{id,at:o.paidAt});const st=ptsState(o);toast(st==='aconfirmer'?`Paiement envoyé à la caisse · ${fp(orderPts(o))} pts après confirmation`:st==='valide'?`Payé · +${fp(orderPts(o))} pts validés`:'Payé · après 14 jours, pas de points');renderView();break}
+    case 'paid':paySheet(id);break;
+    case 'payall':{const o=S.orders.find(x=>x.id===id);if(o)$('#payamt').value=resteDu(o);break}
+    case 'paysave':{const o=S.orders.find(x=>x.id===id);if(!o)break;const r=resteDu(o),amt=Math.round(parseFloat(String($('#payamt').value).replace(/\s/g,'').replace(',','.'))||0);
+      if(amt<=0){$('#paymsg').innerHTML='<span style="color:var(--bad)">Entre le montant reçu</span>';break}
+      if(amt>r){$('#paymsg').innerHTML='<span style="color:var(--bad)">Le client doit seulement '+fmt(r)+' HTG</span>';break}
+      const pay={pid:uid(),amt,at:today()};(o.payments=o.payments||[]).push(pay);op('vente.acompte',{id,...pay});
+      if(resteDu(o)<=0){o.paidAt=today();op('vente.payee',{id,at:o.paidAt});const st=ptsState(o);closeSheet();toast(st==='aconfirmer'?`Crédit soldé · ${fp(orderPts(o))} pts après confirmation de la caisse`:st==='valide'?`Crédit soldé · +${fp(orderPts(o))} pts validés`:'Crédit soldé · après 15 jours, pas de points')}
+      else{closeSheet();toast(`Acompte de ${fmt(amt)} HTG enregistré · reste ${fmt(resteDu(o))} HTG`)}
+      renderView();break}
     case 'ltype':document.querySelectorAll('#ltype button').forEach(b=>b.classList.toggle('on',b===t));break;
     case 'addlog':{const c=C(id);const type=(document.querySelector('#ltype .on')||{}).dataset?.t||'Visite';
       const l={date:today(),type,note:$('#lnote').value.trim(),gps:recentFix()};c.logs=c.logs||[];c.logs.push(l);c.next=$('#lnext').value||null;
@@ -1141,6 +1164,7 @@ function dirModel(){
   (d.ops||[]).forEach(op=>{const p=op.payload||{};
     if(op.type==='vente.creee')orders[p.id]={...p,vend:op.vendor,enteredAt:String(p.createdAt||op.created_at||p.date).slice(0,10)};
     else if(op.type==='vente.payee'&&orders[p.id])orders[p.id].paidAt=p.at;
+    else if(op.type==='vente.acompte'&&orders[p.id]){const o=orders[p.id];o.payments=o.payments||[];if(!o.payments.some(y=>y.pid===p.pid))o.payments.push({pid:p.pid,amt:+p.amt||0,at:p.at})}
     else if(op.type==='paiement.confirme'&&orders[p.id]){orders[p.id].confirmedAt=p.at;orders[p.id].refusedAt=null}
     else if(op.type==='paiement.refuse'&&orders[p.id]){const o=orders[p.id];o.paidAt=null;o.confirmedAt=null;o.refusedAt=p.at}
     else if(op.type==='vente.livree'&&orders[p.id]){orders[p.id].status='livree';orders[p.id].deliveredAt=p.at}
@@ -1162,6 +1186,7 @@ function dirModel(){
 }
 const oPts=o=>o.lines.reduce((s,l)=>s+l.qty*(l.pts||0),0);
 const oAmt=o=>o.lines.reduce((s,l)=>s+l.qty*(l.price||0),0);
+const oReste=o=>o.paidAt?0:Math.max(0,Math.round(oAmt(o)-(o.payments||[]).reduce((s,x)=>s+(+x.amt||0),0)));
 function oState(o,t){if(o.paidAt){if(days(o.date,o.paidAt)>DELAI)return 'perdu';return o.confirmedAt?'valide':'aconfirmer'}return days(o.date,t)<=DELAI?'attente':'perdu'}
 function dirStats(M,ym){
   M.allO=M.allO||M.orders.concat(M.histO||[]);
@@ -1169,7 +1194,7 @@ function dirStats(M,ym){
   const get=v=>vend[v]||(vend[v]={v,valide:0,attente:0,perdu:0,cases:0,amt:0,byP:{},today:0,late:[],lateAmt:0,newC:0,orders:0,clients:new Set(),catV:{},catA:{},margeV:0,cashL:0,clL:new Set(),tard:[]});
   M.allO.forEach(o=>{
     const st0=oState(o,t),st=st0==='aconfirmer'?'attente':st0;
-    if(o.pay==='credit'&&!o.paidAt&&days(o.date,t)>DELAI){const g=get(o.vend);g.late.push(o);g.lateAmt+=oAmt(o)}
+    if(o.pay==='credit'&&!o.paidAt&&days(o.date,t)>DELAI){const g=get(o.vend);g.late.push(o);g.lateAmt+=oReste(o)}
     if(o.date.slice(0,7)!==ym)return;
     const g=get(o.vend);g[st]+=oPts(o);g.cases+=o.lines.reduce((s,l)=>s+l.qty,0);g.amt+=oAmt(o);g.orders++;g.clients.add(o.cid);
     if(o.date===t)g.today+=oPts(o);
@@ -1343,12 +1368,12 @@ function dirCroissance(M,agg){
   const cell=(label,val,arr,hint)=>`<div><small class="muted">${label}</small><b class="num" style="display:block;font-family:var(--f-display);font-size:20px">${val}</b>${arr}${hint?`<small class="muted" style="display:block">${hint}</small>`:''}</div>`;
   return `<section class="card hero"><div class="month-nav"><span class="lbl">Croissance · ${ymLabel(ym)}</span><span class="hstack"><button data-act="dmprev" aria-label="Mois précédent">‹</button><button data-act="dmnext" aria-label="Mois suivant">›</button></span></div>
     <div class="hero-grid"><div><b class="num">${fmt(team('marge'))}</b><small>HTG de marge payée · ${teamP('marge')?Math.round((team('marge')/teamP('marge')-1)*100)+' % vs '+MOIS[+pym.slice(5)-1]:''}</small></div><div><b class="num">${team('nClA')}</b><small>clients actifs (équipe) · ${teamP('nClA')?(team('nClA')-teamP('nClA')>=0?'+':'')+(team('nClA')-teamP('nClA')):''}</small></div><div><b class="num">${fmt(team('cashL'))}</b><small>HTG libérés par les lentes</small></div></div></section>
-  <p class="muted" style="margin:0;font-size:12.5px">1. <b>Marge payée</b> : où l'agent arrive. 2. <b>% payé sous 14 jours</b> : si le résultat devient de l'argent (cible ${M.remu.pct_paye_min} %). 3. <b>Clients actifs</b> : clients avec au moins une commande payée dans le mois (cible +5). Avant décembre, le % payé vient du statut « Payé » de l'Excel (≈, sans date de paiement).</p>
+  <p class="muted" style="margin:0;font-size:12.5px">1. <b>Marge payée</b> : où l'agent arrive. 2. <b>% payé sous 15 jours</b> : si le résultat devient de l'argent (cible ${M.remu.pct_paye_min} %). 3. <b>Clients actifs</b> : clients avec au moins une commande payée dans le mois (cible +5). Avant décembre, le % payé vient du statut « Payé » de l'Excel (≈, sans date de paiement).</p>
   <div class="cards-grid">${vs.map(v=>{const a=agg[ym+'|'+v]||{marge:0,nClA:0,pct14:null},b=agg[pym+'|'+v];
     return `<section class="card stack"><b style="font-size:16px">${esc(v)}</b>
       <div class="kv" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
         ${cell('Marge payée',fmt(a.marge),arrow(a.marge,b&&b.marge,'HTG'),a.marge>=M.objMarge?'objectif atteint':'objectif '+fmt(M.objMarge))}
-        ${cell('% payé sous 14 j',a.pct14==null?'-':(a.pctApprox?'≈ ':'')+Math.round(a.pct14)+' %',arrow(a.pct14,b&&b.pct14,'%'),'cible '+M.remu.pct_paye_min+' %')}
+        ${cell('% payé sous 15 j',a.pct14==null?'-':(a.pctApprox?'≈ ':'')+Math.round(a.pct14)+' %',arrow(a.pct14,b&&b.pct14,'%'),'cible '+M.remu.pct_paye_min+' %')}
         ${cell('Clients actifs',a.nClA,arrow(a.nClA,b&&b.nClA,'n'),'cible +5 / mois')}
         ${cell('Nouveaux clients Elite',a.nN||0,ym<'2026-12'?'<small class="muted">depuis novembre</small>':arrow(a.nN||0,b&&b.nN,'n'),'cible '+(M.cibN[ym]??10)+' / mois · jamais commandé chez Elite')}
       </div>
@@ -1387,7 +1412,7 @@ function dirCaisse(M){
   return `<p class="muted" style="margin:0;font-size:12.5px">Coche les ventes dont l'argent est bien arrivé (dépôt, MonCash, reçu), puis confirme. Les points du vendeur sont validés seulement après ta confirmation. Un refus remet la vente « non payée » chez le vendeur.</p>`+Object.entries(by).map(([v,os])=>`<section class="card stack">
     <div class="hstack" style="justify-content:space-between"><b style="font-size:16px">${esc(v)}</b><span class="num"><b>${fmt(os.reduce((s,o)=>s+oAmt(o),0))} HTG</b> <small class="muted">· ${os.length} vente(s)</small></span></div>
     <label class="hstack" style="font-size:13px"><input type="checkbox" data-allv="${esc(v)}"> Tout cocher</label>
-    <div class="rows">${os.map(o=>{const late=days(o.date,o.paidAt)>DELAI;return `<label class="row" style="cursor:pointer"><input type="checkbox" data-pay="${esc(o.id)}" data-v="${esc(v)}" style="width:20px;height:20px"><div class="main"><b>${esc(M.names[o.cid]||o.cname||o.cid)}</b><small>${pay[o.pay]} · vendu le ${dShort(o.date)} · payé le ${dShort(o.paidAt)}${late?' · <span style="color:var(--bad)">payé après 14 j : pas de points</span>':''}</small></div><div class="end num"><b>${fmt(oAmt(o))}</b><div class="pts" style="font-size:12.5px">${fp(oPts(o))} pts</div></div></label>`}).join('')}</div>
+    <div class="rows">${os.map(o=>{const late=days(o.date,o.paidAt)>DELAI;return `<label class="row" style="cursor:pointer"><input type="checkbox" data-pay="${esc(o.id)}" data-v="${esc(v)}" style="width:20px;height:20px"><div class="main"><b>${esc(M.names[o.cid]||o.cname||o.cid)}</b><small>${pay[o.pay]} · vendu le ${dShort(o.date)} · payé le ${dShort(o.paidAt)}${late?' · <span style="color:var(--bad)">payé après 15 j : pas de points</span>':''}</small></div><div class="end num"><b>${fmt(oAmt(o))}</b><div class="pts" style="font-size:12.5px">${fp(oPts(o))} pts</div></div></label>`}).join('')}</div>
     <div class="hstack"><button class="btn okb" data-act="dconfirm" data-v="${esc(v)}">Confirmer la sélection</button><button class="btn ghost" data-act="drefuse" data-v="${esc(v)}">Refuser</button></div>
   </section>`).join('');
 }
@@ -1419,7 +1444,7 @@ function dirRender(){
           <div><b class="num">${fp(g.today)}</b><small>pts aujourd'hui (≥ ${S2.perDay})</small></div>
           <div><b class="num">${fq(g.cases)}</b><small>caisses</small></div>
           <div><b class="num">${fmt(g.margeV)}</b><small>HTG de marge payée (≥ ${fmt(M.objMarge)})</small></div>
-          <div><b class="num">${g.encPct==null?'—':Math.round(g.encPct)+' %'}</b><small>payé sous 14 j (≥ 90 %)</small></div>
+          <div><b class="num">${g.encPct==null?'—':Math.round(g.encPct)+' %'}</b><small>payé sous 15 j (≥ 90 %)</small></div>
           <div><b class="num" style="color:var(${g.newC>=S2.cibN?'--ok':'--fg'})">${g.newC} / ${S2.cibN}</b><small>nouveaux clients Elite (payés)${g.newA?' · +'+g.newA+' en attente':''}</small></div>
           <div><b class="num">${fmt(g.cashL)}</b><small>HTG de cash libéré par les lentes</small></div>
           <div><b class="num">${g.clL.size}${(()=>{const pv=PREV[prevYm(D.ym)+'|'+g.v];if(!pv)return '';const d=g.clL.size-pv.nClL;return ` <small style="color:var(${d>=3?'--ok':d<0?'--bad':'--muted'})">${d>0?'+':''}${d}</small>`})()}</b><small>clients lentes (+3 vs mois passé)</small></div>
@@ -1429,11 +1454,11 @@ function dirRender(){
         <div class="rows">${catBars(g.catV,S2.cib,g.catA)}</div>
         <div class="stack" style="gap:4px;background:var(--bg);border-radius:10px;padding:10px"><div class="hstack" style="justify-content:space-between"><b>Salaire : ${fmt(g.sal.total)} HTG</b>${g.sal.garanti&&g.sal.total>g.sal.formule?'<span class="chip c-info">garantie</span>':''}${g.sal.accel?'<span class="chip c-ok">accélérateur</span>':''}</div>
           <small class="muted">Fixe ${fmt(g.sal.R.fixe)} + ${fp(Math.min(g.valide,S2.objM))} pts × ${String(g.sal.R.taux).replace('.',',')} = ${fmt(g.sal.base)}${g.sal.sup?` + ${fp(g.sal.sup)} pts × ${g.accelOk?String(g.sal.R.taux_accel).replace('.',','):String(g.sal.R.taux).replace('.',',')} = ${fmt(g.sal.extra)}`:''} · formule ${fmt(g.sal.formule)} HTG</small>
-          ${g.valide>=S2.objM&&!g.accelOk?`<small style="color:var(--warn)">Accélérateur bloqué : ${[g.margeV<+M.remu.marge_min?'marge '+fmt(g.margeV)+' < '+fmt(M.remu.marge_min):'',(g.encPct??0)<+M.remu.pct_paye_min?'payé sous 14 j '+Math.round(g.encPct??0)+' % < '+M.remu.pct_paye_min+' %':''].filter(Boolean).join(' · ')}</small>`:''}</div>
+          ${g.valide>=S2.objM&&!g.accelOk?`<small style="color:var(--warn)">Accélérateur bloqué : ${[g.margeV<+M.remu.marge_min?'marge '+fmt(g.margeV)+' < '+fmt(M.remu.marge_min):'',(g.encPct??0)<+M.remu.pct_paye_min?'payé sous 15 j '+Math.round(g.encPct??0)+' % < '+M.remu.pct_paye_min+' %':''].filter(Boolean).join(' · ')}</small>`:''}</div>
       </section>`}).join('')+'</div>':`<div class="card empty">Aucune vente saisie dans l'app pour ce mois. Les ventes apparaissent ici dès que les téléphones des vendeurs se synchronisent.</div>`}`;
   } else if(D.tab==='credits'){
     const t=today(),all=M.orders.filter(o=>o.pay==='credit'&&!o.paidAt).sort((a,b)=>a.date<b.date?-1:1);
-    body=`<section class="card"><div class="hstack" style="justify-content:space-between"><b>Crédits non payés</b><b class="num" style="color:var(--bad)">${fmt(all.reduce((s,o)=>s+oAmt(o),0))} HTG</b></div><div class="rows">${all.map(o=>{const d=days(o.date,t);return `<div class="row"><div class="main"><b>${esc(M.names[o.cid]||o.cid)}</b><small>${esc(o.vend)} · ${dShort(o.date)} · ${d} j</small></div><div class="end num"><b>${fmt(oAmt(o))}</b><div>${d>DELAI?'<span class="chip c-bad">Retard</span>':`<span class="chip c-warn">${DELAI-d} j restants</span>`}</div></div></div>`}).join('')||'<div class="empty">Aucun crédit ouvert.</div>'}</div></section>`;
+    body=`<section class="card"><div class="hstack" style="justify-content:space-between"><b>Crédits non payés</b><b class="num" style="color:var(--bad)">${fmt(all.reduce((s,o)=>s+oReste(o),0))} HTG</b></div><div class="rows">${all.map(o=>{const d=days(o.date,t);return `<div class="row"><div class="main"><b>${esc(M.names[o.cid]||o.cid)}</b><small>${esc(o.vend)} · ${dShort(o.date)} · ${d} j${(o.payments||[]).length?' · déjà payé '+fmt(oAmt(o)-oReste(o))+' sur '+fmt(oAmt(o)):''}</small></div><div class="end num"><b>${fmt(oReste(o))}</b><div>${d>DELAI?'<span class="chip c-bad">Retard</span>':`<span class="chip c-warn">${DELAI-d} j restants</span>`}</div></div></div>`}).join('')||'<div class="empty">Aucun crédit ouvert.</div>'}</div></section>`;
   } else if(D.tab==='caisse'){
     body=dirCaisse(M);
   } else if(D.tab==='carte'){
@@ -1470,8 +1495,8 @@ function dirRender(){
     <label class="f">Nouveaux clients Elite par agent (jamais commandé chez Elite)<input id="gnew" type="number" inputmode="numeric" min="0" value="${S2.cibN}"></label>
     <button class="btn sec" data-act="dsaveobj">Enregistrer l'objectif</button></section>
     <section class="card stack"><b>Rémunération</b>
-    <div class="grid2" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">${[['fixe','Fixe (HTG)'],['taux','HTG par point'],['taux_accel','HTG par point au-delà de l\'objectif'],['marge_min','Marge payée minimum (HTG)'],['pct_paye_min','% payé sous 14 j minimum'],['garantie','Garantie (HTG)']].map(([k,l])=>`<label class="f">${l}<input id="rm_${k}" inputmode="decimal" value="${M.remu[k]}"></label>`).join('')}<label class="f">Garantie jusqu'au mois<input id="rm_garantie_jusqu_a" type="month" value="${M.remu.garantie_jusqu_a}"></label></div>
-    <p class="muted" style="margin:0;font-size:12.5px">Salaire = fixe + points validés × taux. Au-delà de l'objectif, le taux accéléré s'applique si la marge payée et le % payé sous 14 jours sont atteints. Jusqu'au mois de garantie, l'agent touche au moins la garantie.</p>
+    <div class="grid2" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">${[['fixe','Fixe (HTG)'],['taux','HTG par point'],['taux_accel','HTG par point au-delà de l\'objectif'],['marge_min','Marge payée minimum (HTG)'],['pct_paye_min','% payé sous 15 j minimum'],['garantie','Garantie (HTG)']].map(([k,l])=>`<label class="f">${l}<input id="rm_${k}" inputmode="decimal" value="${M.remu[k]}"></label>`).join('')}<label class="f">Garantie jusqu'au mois<input id="rm_garantie_jusqu_a" type="month" value="${M.remu.garantie_jusqu_a}"></label></div>
+    <p class="muted" style="margin:0;font-size:12.5px">Salaire = fixe + points validés × taux. Au-delà de l'objectif, le taux accéléré s'applique si la marge payée et le % payé sous 15 jours sont atteints. Jusqu'au mois de garantie, l'agent touche au moins la garantie.</p>
     <button class="btn sec" data-act="dsaveremu">Enregistrer la rémunération</button></section>
     <section class="card stack"><b>Grille du mois</b><p class="muted" style="margin:0;font-size:13px">Les téléphones reçoivent la nouvelle grille à la prochaine connexion. Les ventes déjà saisies gardent leurs points. Le prix d'achat reste visible seulement ici, jamais par les vendeurs.</p>
     <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;min-width:1040px;font-size:14px"><thead><tr style="text-align:left;color:var(--muted);font-size:12px"><th style="padding:6px 4px">Huile</th><th>Catégorie</th><th>Ventes / mois</th><th>Jours / lot</th><th>Jours de stock</th><th>Suggestion</th><th>Stock dépôt</th><th>Pts</th><th>Prix achat</th><th>Prix HTG</th><th>Lot habituel</th></tr></thead><tbody>
