@@ -368,7 +368,20 @@ function orderAmt(o){return o.lines.reduce((s,l)=>s+l.qty*(l.price||P(l.pid).pri
 function paidSum(o){return (o.payments||[]).reduce((s,x)=>s+(+x.amt||0),0)}
 function resteDu(o){return o.paidAt?0:Math.max(0,Math.round(orderAmt(o)-paidSum(o)))}
 function orderCases(o){return o.lines.reduce((s,l)=>s+l.qty,0)}
+// Points proportionnels : chaque paiement fait dans les 15 jours valide sa part des points (montant payé / total).
+// Part confirmée par la caisse = validée ; pas encore confirmée = à confirmer ; payée après 15 jours ou jamais = perdue.
+function ptsFrac(o,tot,t){const f={valide:0,aconfirmer:0,attente:0,perdu:0};if(o.status==='annulee')return f;tot=tot>0?tot:1;
+  const dl=addDays(o.date,DELAI),pays=(o.payments||[]).map(x=>({amt:+x.amt||0,at:x.at}));const s0=pays.reduce((a,x)=>a+x.amt,0);
+  if(o.paidAt&&s0<tot-0.5)pays.push({amt:tot-s0,at:o.paidAt});pays.sort((a,b)=>a.at<b.at?-1:1);
+  const conf=o.src==='hist'?'9999-12-31':(o.confirmedAt||'');let paid=0;
+  pays.forEach(x=>{const fr=Math.max(0,Math.min(x.amt,tot-paid))/tot;paid+=x.amt;if(fr<=0)return;if(x.at>dl)f.perdu+=fr;else if(x.at<=conf)f.valide+=fr;else f.aconfirmer+=fr});
+  const rest=Math.max(0,1-f.valide-f.aconfirmer-f.perdu);if(rest>1e-4){if(t<=dl)f.attente+=rest;else f.perdu+=rest}return f}
+const fr=o=>ptsFrac(o,orderAmt(o),today());
 function ptsState(o){
+  if(o.status==='annulee')return 'annulee';
+  const f=fr(o);if(f.valide>0.999)return 'valide';if(f.perdu>0.999)return 'perdu';if(f.aconfirmer>0.001&&f.attente<0.001)return 'aconfirmer';if(f.attente>0.001)return 'attente';return 'partiel';
+}
+function ptsStateOld(o){
   if(o.status==='annulee')return 'annulee';
   if(o.paidAt){if(days(o.date,o.paidAt)>DELAI)return 'perdu';return (o.src==='hist'||o.confirmedAt)?'valide':'aconfirmer'}
   return days(o.date,today())<=DELAI?'attente':'perdu';
@@ -376,8 +389,8 @@ function ptsState(o){
 function monthStats(ym){
   const os=S.orders.filter(o=>o.date.slice(0,7)===ym&&o.status!=='annulee');
   const r={valide:0,attente:0,aconf:0,perdu:0,cases:0,amt:0,byP:{},orders:os.length,catV:{},catA:{}};
-  os.forEach(o=>{const st0=ptsState(o),st=st0==='aconfirmer'?'attente':st0,p=orderPts(o);r[st]+=p;if(st0==='aconfirmer')r.aconf+=p;r.cases+=orderCases(o);r.amt+=orderAmt(o);
-    o.lines.forEach(l=>{const c=P(l.pid).categorie||'moyenne';if(st==='valide')r.catV[c]=(r.catV[c]||0)+l.qty;else if(st==='attente')r.catA[c]=(r.catA[c]||0)+l.qty;const b=r.byP[l.pid]||(r.byP[l.pid]={q:0,pts:0});b.q+=l.qty;b.pts+=l.qty*(l.pts??P(l.pid).pts)})});
+  os.forEach(o=>{const f=fr(o),p=orderPts(o);r.valide+=p*f.valide;r.attente+=p*(f.attente+f.aconfirmer);r.aconf+=p*f.aconfirmer;r.perdu+=p*f.perdu;r.cases+=orderCases(o);r.amt+=orderAmt(o);
+    o.lines.forEach(l=>{const c=P(l.pid).categorie||'moyenne';if(f.valide>0)r.catV[c]=(r.catV[c]||0)+l.qty*f.valide;if(f.attente+f.aconfirmer>0)r.catA[c]=(r.catA[c]||0)+l.qty*(f.attente+f.aconfirmer);const b=r.byP[l.pid]||(r.byP[l.pid]={q:0,pts:0});b.q+=l.qty;b.pts+=l.qty*(l.pts??P(l.pid).pts)})});
   return r;
 }
 const objective=ym=>S.objectives[ym]??S.defaultObjective;
@@ -395,7 +408,7 @@ function clientInfo(c){
   const basket={};os.forEach(o=>o.lines.forEach(l=>basket[l.pid]=(basket[l.pid]||0)+l.qty));
   const top=Object.entries(basket).sort((a,b)=>b[1]-a[1]).slice(0,4);
   const cases=os.reduce((s,o)=>s+orderCases(o),0);
-  const pts=os.reduce((s,o)=>s+(ptsState(o)==='valide'?orderPts(o):0),0);
+  const pts=os.reduce((s,o)=>s+orderPts(o)*fr(o).valide,0);
   const lastLog=c.logs&&c.logs.length?c.logs[c.logs.length-1]:null;
   return {os,last,freq,since,credit,top,cases,pts,lastLog,n:dates.length};
 }
@@ -582,10 +595,10 @@ function homeView(){
   return seg+(homeV==='perf'?perfView():homeDay());
 }
 /* ---------- Ma performance : jour par jour, semaine, mois ---------- */
-function dayStats(d){const r={v:0,a:0,cases:0,amt:0,cl:new Set()};S.orders.forEach(o=>{if(o.date!==d||o.status==='annulee')return;const st=ptsState(o),p2=orderPts(o);if(st==='valide')r.v+=p2;else if(st==='attente'||st==='aconfirmer')r.a+=p2;r.cases+=orderCases(o);r.amt+=orderAmt(o);r.cl.add(o.cid)});r.pts=r.v+r.a;return r}
+function dayStats(d){const r={v:0,a:0,cases:0,amt:0,cl:new Set()};S.orders.forEach(o=>{if(o.date!==d||o.status==='annulee')return;const f=fr(o),p2=orderPts(o);r.v+=p2*f.valide;r.a+=p2*(f.attente+f.aconfirmer);r.cases+=orderCases(o);r.amt+=orderAmt(o);r.cl.add(o.cid)});r.pts=r.v+r.a;return r}
 function monthPerf(ym2){const os=S.orders.filter(o=>o.date.slice(0,7)===ym2&&o.status!=='annulee');const r={v:0,cases:0,cR:0,cM:0,cL:0,amt:0,cl:new Set(),elig:0,ok:0};
-  os.forEach(o=>{const st=ptsState(o);if(st==='valide'){r.v+=orderPts(o);r.cl.add(o.cid)}r.cases+=orderCases(o);r.amt+=orderAmt(o);o.lines.forEach(l=>{const c=P(l.pid).categorie||'moyenne';r['c'+(c==='rapide'?'R':c==='lente'?'L':'M')]+=l.qty});
-    if(o.paidAt||days(o.date,today())>DELAI){r.elig++;if(st==='valide')r.ok++}});r.pct14=r.elig?r.ok/r.elig*100:null;return r}
+  os.forEach(o=>{const f=fr(o);r.v+=orderPts(o)*f.valide;if(f.valide>0)r.cl.add(o.cid);r.cases+=orderCases(o);r.amt+=orderAmt(o);o.lines.forEach(l=>{const c=P(l.pid).categorie||'moyenne';r['c'+(c==='rapide'?'R':c==='lente'?'L':'M')]+=l.qty});
+    if(o.paidAt||days(o.date,today())>DELAI){r.elig++;r.ok+=f.valide}});r.pct14=r.elig?r.ok/r.elig*100:null;return r}
 function trend(cur,prev,unit){if(prev==null)return '';const d=cur-prev;if(Math.abs(d)<0.01)return '<small class="muted">= pareil</small>';return `<small style="color:var(${d>0?'--ok':'--bad'});font-weight:600">${d>0?'▲ +':'▼ '}${unit==='HTG'?fmt(d):fp(d)}</small>`}
 // Nouveaux clients Elite : 1re commande jamais passée chez Elite (tous vendeurs) ; vérifié par le serveur
 const NC0=10;
@@ -625,7 +638,7 @@ function perfView(){
   const dayN=new Date().getDate();
   // mois en cours vs mois passé à la même date
   const pm=prevYm(cur),sameDay=pm+'-'+String(Math.min(dayN,new Date(Y,Mo-1,0).getDate())).padStart(2,'0');
-  const toDate=(m0,last)=>{let v=0,c=0;const cl=new Set();S.orders.forEach(o=>{if(o.date.slice(0,7)!==m0||o.date>last||o.status==='annulee')return;if(ptsState(o)==='valide'){v+=orderPts(o);cl.add(o.cid)}c+=orderCases(o)});return {v,c,cl:cl.size}};
+  const toDate=(m0,last)=>{let v=0,c=0;const cl=new Set();S.orders.forEach(o=>{if(o.date.slice(0,7)!==m0||o.date>last||o.status==='annulee')return;{const f=fr(o);v+=orderPts(o)*f.valide;if(f.valide>0)cl.add(o.cid)}c+=orderCases(o)});return {v,c,cl:cl.size}};
   const nowM=toDate(cur,t),prevM=toDate(pm,sameDay);
   // historique mensuel
   const months=[...new Set(S.orders.map(o=>o.date.slice(0,7)))].sort().reverse().slice(0,6);
@@ -885,7 +898,9 @@ function pickList(q){q=q.toLowerCase();return S.clients.filter(c=>!q||(c.name+' 
 /* ---------- Commandes ---------- */
 function orderRow(o,actions=true){
   const st=ptsState(o),c=C(o.cid);
-  const chip={valide:'<span class="chip c-ok">Points validés</span>',aconfirmer:'<span class="chip c-info">Paiement à confirmer par la caisse</span>',attente:o.refusedAt?'<span class="chip c-bad">Paiement refusé par la caisse</span>':'<span class="chip c-warn">Pts en attente</span>',perdu:'<span class="chip c-bad">Pts perdus</span>',annulee:'<span class="chip c-mute">Annulée</span>'}[st];
+  const chip={valide:'<span class="chip c-ok">Points validés</span>',aconfirmer:'<span class="chip c-info">Paiement à confirmer par la caisse</span>',attente:o.refusedAt?'<span class="chip c-bad">Paiement refusé par la caisse</span>':'<span class="chip c-warn">Pts en attente</span>',perdu:'<span class="chip c-bad">Pts perdus</span>',annulee:'<span class="chip c-mute">Annulée</span>',partiel:''}[st];
+  const F0=fr(o),P0=orderPts(o),mix=[F0.valide,F0.aconfirmer,F0.attente,F0.perdu].filter(x=>x>0.001).length>1;
+  const mixTxt=mix?`<small style="display:block;margin-top:4px">${[F0.valide>0.001?`<span style="color:var(--ok);font-weight:600">${fp(P0*F0.valide)} pts validés</span>`:'',F0.aconfirmer>0.001?`<span style="color:var(--pts);font-weight:600">${fp(P0*F0.aconfirmer)} à confirmer</span>`:'',F0.attente>0.001?`<span style="color:#a35a00;font-weight:600">${fp(P0*F0.attente)} en attente</span>`:'',F0.perdu>0.001?`<span style="color:var(--bad);font-weight:600">${fp(P0*F0.perdu)} perdus</span>`:''].filter(Boolean).join(' · ')}</small>`:'';
   const left=DELAI-days(o.date,today());
   const pay={cash:'Cash',moncash:'MonCash',credit:'Crédit'}[o.pay];
   let act='';
@@ -896,7 +911,7 @@ function orderRow(o,actions=true){
   return `<div class="row"><div class="main"><b>${actions?esc(c?c.name:'Client'):dShort(o.date)+' · '+pay}</b>
    <small>${actions?dShort(o.date)+' · '+pay+' · ':''}${o.lines.map(l=>fq(l.qty)+' '+esc(P(l.pid).name)).join(', ')}</small>
    <div class="hstack" style="margin-top:4px">${chip}${o.status==='attente'?'<span class="chip c-warn">À livrer</span>':''}${o.pay==='credit'&&!o.paidAt&&st==='attente'?`<span class="chip c-mute">${left} j pour payer</span>`:''}${o.src==='hist'?'':'<span class="chip c-mute">Saisie app</span>'}</div>
-   ${o.pay==='credit'&&!o.paidAt&&paidSum(o)>0?`<div style="margin-top:6px;font-size:12.5px">Déjà payé <span style="color:var(--ok);font-weight:700">${fmt(paidSum(o))}</span> · reste <span style="color:var(--bad);font-weight:700">${fmt(resteDu(o))} HTG</span><div class="mini-bar" style="margin-top:4px"><span style="width:${Math.min(100,paidSum(o)/orderAmt(o)*100)}%"></span></div></div>`:''}
+   ${mixTxt}${o.pay==='credit'&&!o.paidAt&&paidSum(o)>0?`<div style="margin-top:6px;font-size:12.5px">Déjà payé <span style="color:var(--ok);font-weight:700">${fmt(paidSum(o))}</span> · reste <span style="color:var(--bad);font-weight:700">${fmt(resteDu(o))} HTG</span><div class="mini-bar" style="margin-top:4px"><span style="width:${Math.min(100,paidSum(o)/orderAmt(o)*100)}%"></span></div></div>`:''}
    ${act?`<div class="hstack" style="margin-top:6px">${act}</div>`:''}</div>
    <div class="end num"><b>${fmt(orderAmt(o))}</b><div class="pts" style="font-size:13px">${fp(orderPts(o))} pts</div></div></div>`;
 }
@@ -989,7 +1004,7 @@ function paySheet(id){const o=S.orders.find(x=>x.id===id);if(!o)return;const c=C
    <label class="f">Montant reçu aujourd'hui (HTG)<input id="payamt" inputmode="numeric" value="${r}"></label>
    <div class="hstack"><button class="btn sm ghost" data-act="payall" data-id="${o.id}">Tout le reste (${fmt(r)})</button></div>
    <button class="btn" data-act="paysave" data-id="${o.id}">Enregistrer le paiement</button><div id="paymsg"></div>
-   <small class="muted">Le client peut payer en plusieurs fois. Les ${fp(orderPts(o))} pts sont validés quand tout est payé ${left>=0?'avant le '+dShort(addDays(o.date,DELAI))+' ('+left+' j restants)':'(délai de 15 jours dépassé : pas de points)'}.</small></div>`);
+   <small class="muted">Le client peut payer en plusieurs fois. Points proportionnels : chaque paiement fait ${left>=0?'avant le '+dShort(addDays(o.date,DELAI))+' ('+left+' j restants)':'dans les 15 jours'} valide sa part des ${fp(orderPts(o))} pts (ex. 50 % payé = 50 % des points)${left<0?' ; le délai est dépassé : ce paiement ne rapporte plus de points':''}.</small></div>`);
   setTimeout(()=>{const i=$('#payamt');if(i){i.focus();i.select()}},60)}
 function reloginSheet(){
   openSheet(`<div class="sheet-head"><h2>${excelNew()?'Mettre à jour mon portefeuille':'Recevoir les confirmations'}</h2><button class="close" data-act="close" aria-label="Fermer">×</button></div>
@@ -1060,7 +1075,7 @@ document.addEventListener('click',e=>{
       if(amt>r){$('#paymsg').innerHTML='<span style="color:var(--bad)">Le client doit seulement '+fmt(r)+' HTG</span>';break}
       const pay={pid:uid(),amt,at:today()};(o.payments=o.payments||[]).push(pay);op('vente.acompte',{id,...pay});
       if(resteDu(o)<=0){o.paidAt=today();op('vente.payee',{id,at:o.paidAt});const st=ptsState(o);closeSheet();toast(st==='aconfirmer'?`Crédit soldé · ${fp(orderPts(o))} pts après confirmation de la caisse`:st==='valide'?`Crédit soldé · +${fp(orderPts(o))} pts validés`:'Crédit soldé · après 15 jours, pas de points')}
-      else{closeSheet();toast(`Acompte de ${fmt(amt)} HTG enregistré · reste ${fmt(resteDu(o))} HTG`)}
+      else{closeSheet();const inT=days(o.date,today())<=DELAI;toast(`Acompte de ${fmt(amt)} HTG · ${inT?'+'+fp(orderPts(o)*amt/orderAmt(o))+' pts après confirmation':'hors délai, pas de points'} · reste ${fmt(resteDu(o))} HTG`)}
       renderView();break}
     case 'ltype':document.querySelectorAll('#ltype button').forEach(b=>b.classList.toggle('on',b===t));break;
     case 'addlog':{const c=C(id);const type=(document.querySelector('#ltype .on')||{}).dataset?.t||'Visite';
@@ -1187,6 +1202,7 @@ function dirModel(){
 const oPts=o=>o.lines.reduce((s,l)=>s+l.qty*(l.pts||0),0);
 const oAmt=o=>o.lines.reduce((s,l)=>s+l.qty*(l.price||0),0);
 const oReste=o=>o.paidAt?0:Math.max(0,Math.round(oAmt(o)-(o.payments||[]).reduce((s,x)=>s+(+x.amt||0),0)));
+const oFrac=(o,t)=>ptsFrac(o,oAmt(o),t);
 function oState(o,t){if(o.paidAt){if(days(o.date,o.paidAt)>DELAI)return 'perdu';return o.confirmedAt?'valide':'aconfirmer'}return days(o.date,t)<=DELAI?'attente':'perdu'}
 function dirStats(M,ym){
   M.allO=M.allO||M.orders.concat(M.histO||[]);
@@ -1196,16 +1212,16 @@ function dirStats(M,ym){
     const st0=oState(o,t),st=st0==='aconfirmer'?'attente':st0;
     if(o.pay==='credit'&&!o.paidAt&&days(o.date,t)>DELAI){const g=get(o.vend);g.late.push(o);g.lateAmt+=oReste(o)}
     if(o.date.slice(0,7)!==ym)return;
-    const g=get(o.vend);g[st]+=oPts(o);g.cases+=o.lines.reduce((s,l)=>s+l.qty,0);g.amt+=oAmt(o);g.orders++;g.clients.add(o.cid);
+    const g=get(o.vend),F=oFrac(o,t),OP=oPts(o);g.valide+=OP*F.valide;g.attente+=OP*(F.attente+F.aconfirmer);g.perdu+=OP*F.perdu;g.cases+=o.lines.reduce((s,l)=>s+l.qty,0);g.amt+=oAmt(o);g.orders++;g.clients.add(o.cid);
     if(o.date===t)g.today+=oPts(o);
     if(o.enteredAt&&days(o.date,o.enteredAt)>3)g.tard.push(o);
-    o.lines.forEach(l=>{g.byP[l.pid]=(g.byP[l.pid]||0)+l.qty;const gr=M.grid[l.pid]||{},c=gr.categorie||'moyenne';if(st==='valide'){g.catV[c]=(g.catV[c]||0)+l.qty;const pv=+l.price||+gr.price||0;g.margeV+=l.qty*(pv-(M.cost[l.pid]??pv));if(c==='lente'){g.cashL+=l.qty*(M.cost[l.pid]??pv);g.clL.add(o.cid)}}else if(st==='attente')g.catA[c]=(g.catA[c]||0)+l.qty});
+    o.lines.forEach(l=>{g.byP[l.pid]=(g.byP[l.pid]||0)+l.qty;const gr=M.grid[l.pid]||{},c=gr.categorie||'moyenne';if(F.valide>0){const q=l.qty*F.valide;g.catV[c]=(g.catV[c]||0)+q;const pv=+l.price||+gr.price||0;g.margeV+=q*(pv-(M.cost[l.pid]??pv));if(c==='lente'){g.cashL+=q*(M.cost[l.pid]??pv);g.clL.add(o.cid)}}if(F.attente+F.aconfirmer>0)g.catA[c]=(g.catA[c]||0)+l.qty*(F.attente+F.aconfirmer)});
   });
   M.nouv.filter(x=>x.ym===ym).forEach(x=>{const g=get(x.vendor);if(x.paye)g.newC++;else g.newA=(g.newA||0)+1});
   const cib=M.cib[ym]||CIB0;
   Object.values(vend).forEach(g=>{
     const paid=M.allO.filter(o=>o.vend===g.v&&o.date.slice(0,7)===ym&&(o.paidAt||days(o.date,t)>DELAI));
-    g.encPct=paid.length?paid.filter(o=>o.paidAt&&o.confirmedAt&&days(o.date,o.paidAt)<=DELAI).length/paid.length*100:null;
+    g.encPct=paid.length?paid.reduce((s2,o)=>s2+oFrac(o,t).valide,0)/paid.length*100:null;
     g.accelOk=g.valide>=objM&&g.margeV>=+M.remu.marge_min&&(g.encPct??0)>=+M.remu.pct_paye_min;g.sal=salaire(M.remu,ym,g.valide,objM,g.accelOk);
     g.feu=g.today>=perDay?'g':g.today>=perDay*0.7?'y':'r';
     if(g.late.length&&Math.max(...g.late.map(o=>days(o.date,t)-DELAI))>=7)g.feu='r';
@@ -1222,12 +1238,12 @@ function monthAgg(M){
   M.hist.forEach(h=>{const a=key(h.ym,h.vendor);a.cR+=+h.caisses_rapides||0;a.cM+=+h.caisses_moyennes||0;a.cL+=+h.caisses_lentes||0;a.cases+=+h.caisses||0;a.pts+=+h.points_valides||0;a.ptsL+=Math.min(+h.points_valides||0,(+h.caisses_lentes||0)*3);a.vente+=+h.ventes||0;a.marge+=+h.marge_validee||0;a.hm+=+h.marge_hors_motex||0;a.np+=+h.non_paye||0;a.cashL+=+h.cash_lentes||0;a.clLh+=+h.clients_lentes||0;if(h.pct_fin_mois!=null)a.fin=+h.pct_fin_mois;a.clAh+=+h.clients_actifs||0;if(h.pct_paye!=null)a.pctH=+h.pct_paye;a.src.add('Excel')});
   const t=today();
   M.orders.forEach(o=>{if(o.status==='annulee')return;const ym=o.date.slice(0,7),a=key(ym,o.vend);a.src.add('App');
-    if(!o.paidAt)a.np+=oAmt(o);const st=oState(o,t),l5=lastDays(ym,5)(o.date);
-    if(o.paidAt||days(o.date,t)>DELAI){a.elig++;if(st==='valide')a.okp++}if(st==='valide')a.clA.add(o.cid);
+    if(!o.paidAt)a.np+=oReste(o);const F=oFrac(o,t),l5=lastDays(ym,5)(o.date);
+    if(o.paidAt||days(o.date,t)>DELAI){a.elig++;a.okp+=F.valide}if(F.valide>0)a.clA.add(o.cid);
     o.lines.forEach(l=>{const g=M.grid[l.pid]||{},c=g.categorie||'moyenne',q=+l.qty||0,pv=+l.price||+g.price||0,pa=M.cost[l.pid]??pv,m=q*(pv-pa),pt=q*(l.pts??(+g.pts||0));
       a['c'+(c==='rapide'?'R':c==='lente'?'L':'M')]+=q;a.cases+=q;a.vente+=q*pv;
-      if(st==='valide'){a.pts+=pt;a.marge+=m;if(l.pid!=='motext')a.hm+=m;if(l5)a.last5+=pt;if(c==='lente'){a.ptsL+=pt;a.cashL+=q*pa;a.clL.add(o.cid)}}
-      else if(st==='attente'||st==='aconfirmer')a.att+=pt})});
+      if(F.valide>0){const k=F.valide;a.pts+=pt*k;a.marge+=m*k;if(l.pid!=='motext')a.hm+=m*k;if(l5)a.last5+=pt*k;if(c==='lente'){a.ptsL+=pt*k;a.cashL+=q*pa*k;a.clL.add(o.cid)}}
+      a.att+=pt*(F.attente+F.aconfirmer)})});
   M.nouv.forEach(x=>{if(x.paye)key(x.ym,x.vendor).nN++});
   Object.values(agg).forEach(a=>{a.nClL=a.clLh+a.clL.size;a.nClA=a.clAh+a.clA.size;a.pct14=a.elig?a.okp/a.elig*100:a.pctH;a.pctApprox=!a.elig&&a.pctH!=null;if(a.src.has('App')&&a.pts)a.fin=a.last5/a.pts*100*(a.src.has('Excel')?NaN:1);if(Number.isNaN(a.fin))a.fin=null});
   return agg;
@@ -1405,14 +1421,16 @@ function dirControles(M,agg){
 }
 // Encaissements : la caisse (Gesmane) confirme ou refuse les paiements déclarés par les vendeurs
 function dirCaisse(M){
-  const t=today(),list=M.orders.filter(o=>o.paidAt&&!o.confirmedAt).sort((a,b)=>a.paidAt<b.paidAt?-1:1);
+  const t=today(),uc=o=>{const c0=o.confirmedAt||'';const ps=(o.payments||[]).filter(x=>x.at>c0);let a=ps.reduce((s2,x)=>s2+(+x.amt||0),0);const tot=(o.payments||[]).reduce((s2,x)=>s2+(+x.amt||0),0);if(o.paidAt&&o.paidAt>c0&&tot<oAmt(o)-0.5)a+=oAmt(o)-tot;return a};
+  M.orders.forEach(o=>{o._uc=uc(o);o._last=[...(o.payments||[]).map(x=>x.at),o.paidAt||''].sort().pop()||o.date});
+  const list=M.orders.filter(o=>o._uc>0.5&&!(o.refusedAt&&o.refusedAt>=o._last)).sort((a,b)=>a._last<b._last?-1:1);
   if(!list.length)return '<div class="card empty">Aucun paiement à confirmer. Les ventes cash, MonCash et les crédits encaissés apparaissent ici dès que les vendeurs les déclarent.</div>';
   const by={};list.forEach(o=>(by[o.vend]=by[o.vend]||[]).push(o));
   const pay={cash:'Cash',moncash:'MonCash',credit:'Crédit'};
   return `<p class="muted" style="margin:0;font-size:12.5px">Coche les ventes dont l'argent est bien arrivé (dépôt, MonCash, reçu), puis confirme. Les points du vendeur sont validés seulement après ta confirmation. Un refus remet la vente « non payée » chez le vendeur.</p>`+Object.entries(by).map(([v,os])=>`<section class="card stack">
-    <div class="hstack" style="justify-content:space-between"><b style="font-size:16px">${esc(v)}</b><span class="num"><b>${fmt(os.reduce((s,o)=>s+oAmt(o),0))} HTG</b> <small class="muted">· ${os.length} vente(s)</small></span></div>
+    <div class="hstack" style="justify-content:space-between"><b style="font-size:16px">${esc(v)}</b><span class="num"><b>${fmt(os.reduce((s,o)=>s+o._uc,0))} HTG</b> <small class="muted">· ${os.length} vente(s)</small></span></div>
     <label class="hstack" style="font-size:13px"><input type="checkbox" data-allv="${esc(v)}"> Tout cocher</label>
-    <div class="rows">${os.map(o=>{const late=days(o.date,o.paidAt)>DELAI;return `<label class="row" style="cursor:pointer"><input type="checkbox" data-pay="${esc(o.id)}" data-v="${esc(v)}" style="width:20px;height:20px"><div class="main"><b>${esc(M.names[o.cid]||o.cname||o.cid)}</b><small>${pay[o.pay]} · vendu le ${dShort(o.date)} · payé le ${dShort(o.paidAt)}${late?' · <span style="color:var(--bad)">payé après 15 j : pas de points</span>':''}</small></div><div class="end num"><b>${fmt(oAmt(o))}</b><div class="pts" style="font-size:12.5px">${fp(oPts(o))} pts</div></div></label>`}).join('')}</div>
+    <div class="rows">${os.map(o=>{const late=days(o.date,o._last)>DELAI;return `<label class="row" style="cursor:pointer"><input type="checkbox" data-pay="${esc(o.id)}" data-v="${esc(v)}" style="width:20px;height:20px"><div class="main"><b>${esc(M.names[o.cid]||o.cname||o.cid)}</b><small>${pay[o.pay]} · vendu le ${dShort(o.date)} · ${o.paidAt?'soldé le '+dShort(o.paidAt):'acompte(s), reste '+fmt(oReste(o))+' HTG'}${late?' · <span style="color:var(--bad)">payé après 15 j : pas de points</span>':''}</small></div><div class="end num"><b>${fmt(o._uc)}</b><div class="pts" style="font-size:12.5px">${fp(oPts(o)*Math.min(1,o._uc/oAmt(o)))} pts</div></div></label>`}).join('')}</div>
     <div class="hstack"><button class="btn okb" data-act="dconfirm" data-v="${esc(v)}">Confirmer la sélection</button><button class="btn ghost" data-act="drefuse" data-v="${esc(v)}">Refuser</button></div>
   </section>`).join('');
 }
@@ -1428,7 +1446,7 @@ function dirRender(){
   const M=dirModel(),S2=dirStats(M,D.ym),[y,m]=D.ym.split('-').map(Number);
   const tot=S2.vend.reduce((a,g)=>({valide:a.valide+g.valide,attente:a.attente+g.attente,cases:a.cases+g.cases,amt:a.amt+g.amt,late:a.late+g.lateAmt}),{valide:0,attente:0,cases:0,amt:0,late:0});
   const nV=Math.max(1,S2.vend.filter(g=>g.v!=='Point Vente').length);
-  const nConf=M.orders.filter(o=>o.paidAt&&!o.confirmedAt).length;
+  const nConf=M.orders.filter(o=>{const c0=o.confirmedAt||'';return (o.paidAt&&o.paidAt>c0)||(o.payments||[]).some(x=>x.at>c0)}).filter(o=>!(o.refusedAt&&o.refusedAt>=[...(o.payments||[]).map(x=>x.at),o.paidAt||''].sort().pop())).length;
   const tabs=[['equipe','Équipe'],['croissance','Croissance'],['caisse','Encaissements'+(nConf?' ('+nConf+')':'')],['stock','Stock'],['carte','Carte'],['mois','Mois passés'],['controles','Contrôles'],['credits','Crédits'],['grille','Grille et objectif'],['vendeurs','Vendeurs']];
   let body='';
   const PREV=monthAgg(M);
