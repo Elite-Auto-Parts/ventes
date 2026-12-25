@@ -9,6 +9,10 @@ M={'Over40':'over40','Motex-T New':'motext','over 2T':'over2t','Motext Sep':'mot
    'Castrol Novembre':'castrol','Multi Novembre':'multi40','Rallye Decembre':'rallye4t'}
 PTS={'rallye4t':2,'ursaqt':2,'multi40':1.5,'motext':0.5,'castrol':2.5,'mobil':2.5,'ursa15w40':2.5,'over2t':2,'ursahd40':3,'over40':3,'american40':3,'havoline40':3,'havoline10w30':0,'atf':0,'dot3':0}
 CAT={k:('R' if k in('rallye4t','ursaqt','multi40','motext') else 'M' if k in('castrol','mobil','ursa15w40','over2t') else 'L') for k in PTS}
+# Grille du 22 décembre 2026 (Direction), appliquée à partir de décembre 2026
+PTS22={**PTS,'castrol':2,'ursa15w40':2,'ursahd40':2}
+CAT22={**CAT,'ursahd40':'M'}
+G22='2026-12'
 VENDORS=['Davidson','Mackenson','Gesmane','Point Vente']
 def norm(s):
   s=str(s).lower().strip(); s=re.sub(r'auto[\s\-]*pa?r?a?t?s|autoparts|auto-pats|auto pats','',s); return re.sub(r'[^a-z0-9]','',s)
@@ -62,12 +66,13 @@ for r in rows:
   pa,pv=num(r[15]),num(r[16])
   if pa is None or pv is None or ym<'2026-07': continue
   a=H[(ym,r[2])];paid=r[7]=='Cash' or r[11]=='Payé';m=q*(pv-pa)
-  a['pts']+=q*PTS[pid];a['vente']+=q*pv;a['marge']+=m
+  pts_=PTS22 if ym>=G22 else PTS;cat_=CAT22 if ym>=G22 else CAT
+  a['pts']+=q*pts_[pid];a['vente']+=q*pv;a['marge']+=m
   if pid!='motext':a['hm']+=m
   if paid:
-    a['cases']+=q;a['c'+CAT[pid]]+=q;a['pv']+=q*PTS[pid];a['mv']+=m;a['paid_amt']+=q*pv;CL[(ym,r[2])]['A'].add(norm(r[0]))
-    if d.day>calendar.monthrange(d.year,d.month)[1]-5:a['last5']+=q*PTS[pid]
-    if pid in LENTE:a['cashL']+=q*pa;CL[(ym,r[2])]['L'].add(norm(r[0]))
+    a['cases']+=q;a['c'+cat_[pid]]+=q;a['pv']+=q*pts_[pid];a['mv']+=m;a['paid_amt']+=q*pv;CL[(ym,r[2])]['A'].add(norm(r[0]))
+    if d.day>calendar.monthrange(d.year,d.month)[1]-5:a['last5']+=q*pts_[pid]
+    if cat_[pid]=='L':a['cashL']+=q*pa;CL[(ym,r[2])]['L'].add(norm(r[0]))
   else: a['np']+=q*pv
 cur=ASOF[:7]
 hist=[]
