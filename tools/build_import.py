@@ -6,7 +6,7 @@ DIST=U+sys.argv[2]
 SUIVI=[(U+'b07763a6-Davidson_Suivi_clientele.xlsx','Davidson'),(U+'833363bf-Macken_Suivi_clientele_.xlsx','Mackenson')]
 ASOF=sys.argv[1]
 M={'Over40':'over40','Motex-T New':'motext','over 2T':'over2t','Motext Sep':'motext','ATFSUPERS':'atf','Rallye 4T OCT':'rallye4t','Motext Oct':'motext','Motex-T 2':'motext','Rallye 4T':'rallye4t','DOT-3':'dot3','2T':'over2t','Motex-T':'motext','4t':'rallye4t','castrol ':'castrol','American':'american40','10w 30':'havoline10w30','Mobile':'mobil','Ursa 1/4':'ursaqt','Ursa  1/4 new':'ursaqt','Motex':'motext','URSA 40 OCT':'ursahd40','URSA':'ursahd40','Multi':'multi40','HAVOLINE40 new':'havoline40','HAVOLINE40':'havoline40','URSA 15w 40':'ursa15w40',
-   'Castrol Novembre':'castrol','Multi Novembre':'multi40'}
+   'Castrol Novembre':'castrol','Multi Novembre':'multi40','Rallye Decembre':'rallye4t'}
 PTS={'rallye4t':2,'ursaqt':2,'multi40':1.5,'motext':0.5,'castrol':2.5,'mobil':2.5,'ursa15w40':2.5,'over2t':2,'ursahd40':3,'over40':3,'american40':3,'havoline40':3,'havoline10w30':0,'atf':0,'dot3':0}
 CAT={k:('R' if k in('rallye4t','ursaqt','multi40','motext') else 'M' if k in('castrol','mobil','ursa15w40','over2t') else 'L') for k in PTS}
 VENDORS=['Davidson','Mackenson','Gesmane','Point Vente']
