@@ -1509,7 +1509,7 @@ function dirRevues(M){
   const weeks=[];for(let i=0;i<10;i++)weeks.push(addDays(lastMon,-7*i));
   const months=[];{let [y,m]=t.split('-').map(Number);for(let i=0;i<6;i++){months.push(iso(new Date(y,m-1-i,1)).slice(0,7))}}
   if(!D.rvV)return '<div class="card empty">Aucun vendeur actif.</div>';
-  const doc=D.rvT==='semaine'?rvWeek(M,D.rvV,D.rvW):rvMonth(M,D.rvV,D.rvM);
+  let doc;try{doc=D.rvT==='semaine'?rvWeek(M,D.rvV,D.rvW):rvMonth(M,D.rvV,D.rvM)}catch(err){console.error(err);doc=`<div class="card" style="color:#b3261e"><b>Erreur dans la revue</b><br><small>${esc(String(err&&err.message||err))}<br>${esc(String(err&&err.stack||'').split('\n').slice(1,3).join(' '))}</small><br>Envoie une capture de ce message.</div>`}
   return `<section class="card stack noprint"><b>Revues pré-remplies</b><p class="muted" style="margin:0;font-size:12.5px">Choisis le vendeur et la période : l’application remplit les chiffres, les feux, les crédits à relancer et les prospects. Imprime (ou enregistre en PDF) et utilise-la pendant la revue.</p>
    <div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><label class="f">Vendeur<select data-rv="V">${vs.map(x=>`<option ${x===D.rvV?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
    <label class="f">Type<select data-rv="T"><option value="semaine" ${D.rvT==='semaine'?'selected':''}>Revue de la semaine</option><option value="mois" ${D.rvT==='mois'?'selected':''}>Entretien mensuel</option></select></label>
