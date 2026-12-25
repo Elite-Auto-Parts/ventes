@@ -2,7 +2,27 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><link rel="icon" type="image/png" sizes="64x64" href="favicon-64.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
-<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}
+.rvdoc{background:#fff;color:#16192a;border-radius:12px;padding:14px;font-family:Arial,Helvetica,sans-serif;overflow-x:auto}
+.rvpage{max-width:780px;margin:0 auto 26px}
+.rvhead{display:flex;align-items:center;gap:10px;background:#06279e;color:#fff;padding:10px 14px;border-radius:8px}
+.rvhead img{width:42px;height:42px;border-radius:6px}.rvhead b{display:block;font-size:15px}.rvhead small{font-size:11px;opacity:.85}.rvhead .rvr{margin-left:auto;text-align:right}
+.rvdoc h1{font-size:21px;color:#06279e;margin:14px 0 4px}.rvdoc h2{font-size:14px;color:#06279e;margin:14px 0 6px}
+.rvdoc .lead{color:#5b6475;font-size:12.5px;margin:0 0 8px}.rvdoc .note{color:#5b6475;font-size:10.5px;font-style:italic;margin:3px 0 0}
+.rvt{width:100%;border-collapse:collapse;font-size:12px}.rvt th{background:#06279e;color:#fff;text-align:left;padding:5px 6px;font-size:11px}
+.rvt td{border:1px solid #d6dcea;padding:5px 6px;vertical-align:top}.rvt td.n{text-align:right;white-space:nowrap}.rvt td.c{text-align:center;font-size:11px}.rvt td.lab{background:#eef2fc;width:34%;font-weight:600}
+.rvtiles{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:8px 0}.rvtiles div{background:#eef2fc;border-top:3px solid #06279e;padding:8px}.rvtiles b{display:block;font-size:20px;color:#06279e}.rvtiles small{font-size:10.5px;color:#5b6475}
+.rvdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin:3px 2px 0}
+@media print{
+  @page{size:A4;margin:10mm}
+  body{background:#fff!important}
+  body *{visibility:hidden!important}
+  #printzone,#printzone *{visibility:visible!important}
+  #printzone{position:absolute;left:0;top:0;width:100%;padding:0;border-radius:0}
+  .rvpage{max-width:none;margin:0;page-break-after:always;break-after:page}
+  .rvhead,.rvt th,.rvtiles div,.rvt td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
 <script>window.__PWA__=true</script></head><body>
 <title>Elite Ventes</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -614,7 +634,7 @@ function newCliCard(m0){const n=newCli(m0),t=cibleNew(m0),pc=t?Math.min(100,n.ok
   ${li.length?`<div class="rows">${li.map(([x,ch])=>`<div class="row"><div class="main"><span style="font-weight:600">${esc(x.nom)}</span><small style="display:block">1re commande le ${dShort(x.date)}</small></div><div class="end">${ch}</div></div>`).join('')}</div>`:''}
   <small class="muted">Compte seulement un client qui n'a <b>jamais commandé chez Elite</b>, avec aucun vendeur (vérifié sur tout l'historique). Il compte quand sa 1re commande est payée et confirmée par la caisse.</small>`}
 function perfView(){
-  const t=today(),obj=objective(t.slice(0,7)),perDay=Math.round(obj/26),cur=t.slice(0,7);
+  const t=today(),obj=objective(t.slice(0,7)),perDay=Math.round(obj/workDays(t.slice(0,7))),cur=t.slice(0,7);
   const D0=dayStats(t),D1=dayStats(addDays(t,-1)),D7=dayStats(addDays(t,-7));
   const tile=(label,f,unit)=>`<div><small class="muted">${label}</small><b class="num" style="display:block;font-family:var(--f-display);font-size:20px">${unit==='HTG'?fmt(f(D0)):fp(f(D0))}</b>${trend(f(D0),f(D1),unit)} <small class="muted">vs hier (${unit==='HTG'?fmt(f(D1)):fp(f(D1))})</small><small class="muted" style="display:block">même jour sem. passée : ${unit==='HTG'?fmt(f(D7)):fp(f(D7))}</small></div>`;
   // 14 derniers jours
@@ -663,9 +683,14 @@ function perfView(){
     </tbody></table></div><small class="muted">Jusqu'au ${dShort((S.params&&S.params.excel_au)||S.excelAu||'2026-11-26')}, les ventes viennent du fichier Excel ; un crédit marqué « Payé » y compte comme payé à temps.</small></section>
   </div></div>`;
 }
+// Jours travaillés : lundi à samedi, sauf jours fériés fixes d'Haïti
+const FERIES=['01-01','01-02','05-01','05-18','08-15','10-17','11-01','11-02','11-18','12-25'];
+const isWork=d=>new Date(d+'T12:00:00').getDay()!==0&&!FERIES.includes(d.slice(5));
+function workDays(ym){const [y,m]=ym.split('-').map(Number),n=new Date(y,m,0).getDate();let c=0;for(let i=1;i<=n;i++)if(isWork(ym+'-'+String(i).padStart(2,'0')))c++;return c||26}
+function workDone(d){let c=0;for(let x=d.slice(0,7)+'-01';x<=d;x=addDays(x,1))if(isWork(x))c++;return c}
 // Feu du jour d'une date : points du jour, visites (clients vus : vente ou suivi), encaissement (crédits des 60 derniers jours en retard ce jour-là)
 const RANKF={g:0,y:1,r:2};
-function feuDay(d){const obj=objective(d.slice(0,7)),perDay=Math.round(obj/26);
+function feuDay(d){const obj=objective(d.slice(0,7)),perDay=Math.round(obj/workDays(d.slice(0,7)));
   const os=S.orders.filter(o=>o.date===d&&o.status!=='annulee');
   const pts=os.reduce((s2,o)=>s2+orderPts(o),0);
   const seen=new Set(os.map(o=>o.cid));S.clients.forEach(c=>{if((c.logs||[]).some(l=>l.date===d))seen.add(c.id)});
@@ -703,7 +728,7 @@ function homeDay(){
   const daysInM=new Date(y,m,0).getDate(),dayN=isCur?new Date().getDate():daysInM;
   const t=today();
   const todayPts=S.orders.filter(o=>o.date===t&&o.status!=='annulee').reduce((s,o)=>s+orderPts(o),0);
-  const perDay=Math.round(obj/26);
+  const perDay=Math.round(obj/workDays(ym));
   const F=feuDay(t),visits=F.visits,planned=F.planned,late=F.late,lateMax=F.lateMax,f1=F.f1,f2=F.f2,f3=F.f3,worst=F.worst;
   const oldLate=S.orders.filter(o=>o.pay==='credit'&&!o.paidAt&&o.status!=='annulee'&&o.date<addDays(t,-60)).length;
   const feuName={g:'Vert',y:'Jaune',r:'Rouge'};
@@ -713,7 +738,7 @@ function homeDay(){
   <section class="card hero">
     <div class="month-nav"><span class="lbl">Points ${MOIS[m-1]} ${y}</span><span class="hstack"><button data-act="mprev" aria-label="Mois précédent">‹</button><button data-act="mnext" aria-label="Mois suivant" ${isCur?'disabled':''}>›</button></span></div>
     <div class="big num">${fp(st.valide)} <small>/ ${fmt(obj)} pts</small></div>
-    ${(()=>{const wk=[7,14,21,28].filter(d=>d<daysInM).map((d,i)=>({i:i+1,d,t:Math.round(obj*d/daysInM)})),cw=isCur?wk.find(w=>dayN<=w.d):null,ref=isCur?Math.round(obj*dayN/daysInM):obj;
+    ${(()=>{const wk=[7,14,21,28].filter(d=>d<daysInM).map((d,i)=>({i:i+1,d,t:Math.round(obj*d/daysInM)})),cw=isCur?wk.find(w=>dayN<=w.d):null,ref=isCur?Math.round(obj*workDone(t)/workDays(ym)):obj;
       return `<div class="bar" aria-label="Progression objectif"><em style="width:${pctAll}%"></em><span style="width:${pct}%"></span>${wk.map(w=>`<i class="tick" style="left:${w.t/obj*100}%"></i>`).join('')}${isCur?`<i class="tick now" style="left:${Math.min(100,ref/obj*100)}%" title="Où tu devrais être aujourd'hui"></i>`:''}</div>
       <div class="ticks">${wk.map(w=>`<span class="${cw&&cw.i===w.i?'cur':''}" style="left:${w.t/obj*100}%">S${w.i} · ${w.t}</span>`).join('')}</div>
       ${isCur&&cw?`<div style="font-size:12.5px;margin-top:2px;opacity:.95">Repère semaine ${cw.i} (au ${cw.d} ${MC[m-1]}) : <b>${cw.t} pts</b> · ${st.valide>=cw.t?'repère déjà atteint':'encore '+fp(cw.t-st.valide)+' pts'} · aujourd'hui tu devrais être à ${ref} pts ${st.valide>=ref?'<b style="color:#8ef0b5">(en avance)</b>':'<b style="color:#ffd166">(en retard de '+fp(ref-st.valide)+')</b>'}</div>`:''}`})()}
@@ -1206,7 +1231,7 @@ const oFrac=(o,t)=>ptsFrac(o,oAmt(o),t);
 function oState(o,t){if(o.paidAt){if(days(o.date,o.paidAt)>DELAI)return 'perdu';return o.confirmedAt?'valide':'aconfirmer'}return days(o.date,t)<=DELAI?'attente':'perdu'}
 function dirStats(M,ym){
   M.allO=M.allO||M.orders.concat(M.histO||[]);
-  const t=today(),objM=M.obj[ym]||440,perDay=Math.round(objM/26),vend={};
+  const t=today(),objM=M.obj[ym]||440,perDay=Math.round(objM/workDays(ym)),vend={};
   const get=v=>vend[v]||(vend[v]={v,valide:0,attente:0,perdu:0,cases:0,amt:0,byP:{},today:0,late:[],lateAmt:0,newC:0,orders:0,clients:new Set(),catV:{},catA:{},margeV:0,cashL:0,clL:new Set(),tard:[]});
   M.allO.forEach(o=>{
     const st0=oState(o,t),st=st0==='aconfirmer'?'attente':st0;
@@ -1374,6 +1399,116 @@ function dirStock(M){
     <small class="muted">Comptage = inventaire : le chiffre « écart » compare les caisses comptées au stock que l'app avait. 0 = tout est juste.</small></section>`})()}
   </div></div>`;
 }
+// ---------- Revues pré-remplies (semaine / mois) : gestion PDCA légère ----------
+function oPays(o){const tot=oAmt(o),ps=(o.payments||[]).map(x=>({amt:+x.amt||0,at:x.at}));const s0=ps.reduce((a,x)=>a+x.amt,0);if(o.paidAt&&s0<tot-0.5)ps.push({amt:tot-s0,at:o.paidAt});return ps}
+function rvCtx(M){
+  if(M._rv)return M._rv;const vis={},sale={};
+  M.allO.forEach(o=>{if(o.status==='annulee')return;const k=o.vend+'|'+o.date;(vis[k]=vis[k]||new Set()).add(o.cid)});
+  ((D.data&&D.data.ops)||[]).forEach(op=>{if(op.type==='client.suivi'&&op.payload&&op.payload.date){const k=op.vendor+'|'+op.payload.date;(vis[k]=vis[k]||new Set()).add(op.payload.cid)}});
+  return M._rv={vis}}
+function rvFeu(M,v,d){const ym=d.slice(0,7),obj=M.obj[ym]||440,perDay=obj/workDays(ym),C=rvCtx(M);
+  const pts=M.allO.filter(o=>o.vend===v&&o.date===d&&o.status!=='annulee').reduce((s,o)=>s+oPts(o),0);
+  const visits=(C.vis[v+'|'+d]||new Set()).size,planned=+((D.data&&D.data.parametres&&D.data.parametres.visites_jour)??8);
+  const lim=addDays(d,-60),late=M.allO.filter(o=>o.vend===v&&o.pay==='credit'&&o.status!=='annulee'&&o.date>=lim&&days(o.date,d)>DELAI&&(!o.paidAt||o.paidAt>d));
+  const lateMax=late.reduce((m,o)=>Math.max(m,days(o.date,d)-DELAI),0);
+  const f1=pts>=perDay?'g':pts>=perDay*0.7?'y':'r',f2=!planned?'g':visits/planned>=0.9?'g':visits/planned>=0.7?'y':'r',f3=!late.length?'g':lateMax<7?'y':'r';
+  return {pts,visits,planned,late:late.length,f1,f2,f3,worst:[f1,f2,f3].reduce((a,b)=>RANKF[b]>RANKF[a]?b:a,'g')}}
+const rvCol={g:['#1e7d45','#e6f4ec','Vert'],y:['#a35a00','#fdf3e1','Jaune'],r:['#b3261e','#fbe9e7','Rouge']};
+const rvLight=(real,target)=>target<=0?'g':real>=target?'g':real>=target*0.7?'y':'r';
+const rvDot=f=>`<span class="rvdot" style="background:${rvCol[f][0]}"></span>`;
+const rvFeuCell=f=>f?`<td style="background:${rvCol[f][1]};color:${rvCol[f][0]};font-weight:700;text-align:center">${rvCol[f][2]}</td>`:'<td style="text-align:center;color:#5b6475">—</td>';
+function rvStats(M,v,a,b){// période [a,b] inclus
+  const t=today(),r={cR:0,cM:0,cL:0,pv:0,pval:0,enc:0,vis:0,newC:0,days:0,saisie:0,saisieN:0,marge:0,cl:new Set()};const C=rvCtx(M);
+  for(let d=a;d<=b;d=addDays(d,1)){if(isWork(d)&&d<=t){r.days++;r.vis+=(C.vis[v+'|'+d]||new Set()).size}}
+  M.allO.forEach(o=>{if(o.vend!==v||o.status==='annulee')return;
+    oPays(o).forEach(x=>{if(x.at>=a&&x.at<=b)r.enc+=x.amt});
+    if(o.date<a||o.date>b)return;const F=oFrac(o,t);r.pv+=oPts(o);r.pval+=oPts(o)*F.valide;if(F.valide>0)r.cl.add(o.cid);
+    if(o.src!=='hist'){r.saisieN++;if(o.enteredAt&&o.enteredAt<=o.date)r.saisie++}
+    o.lines.forEach(l=>{const g=M.grid[l.pid]||{},c=g.categorie||'moyenne';r['c'+(c==='rapide'?'R':c==='lente'?'L':'M')]+=+l.qty||0;const pv=+l.price||+g.price||0;r.marge+=(+l.qty||0)*(pv-(M.cost[l.pid]??pv))*F.valide})});
+  r.newC=M.nouv.filter(x=>x.vendor===v&&x.date>=a&&x.date<=b&&x.paye).length;
+  const open=M.allO.filter(o=>o.vend===v&&o.pay==='credit'&&!o.paidAt&&o.status!=='annulee'&&oReste(o)>0&&o.date>=addDays(t,-90));
+  r.open=open;r.openAmt=open.reduce((s,o)=>s+oReste(o),0);r.late10=open.filter(o=>days(o.date,t)>=10).length;return r}
+function rvHead(title,sub){return `<div class="rvhead"><img src="icon-192.png" alt=""><div><b>Elite Auto Parts</b><small>Suivi de la performance des vendeurs</small></div><div class="rvr"><b>${title}</b><small>${sub}</small></div></div>`}
+const rvBlank=(n,h=26)=>Array.from({length:n},()=>`<tr style="height:${h}px">`).join('');
+function rvWeek(M,v,mon){
+  const sat=addDays(mon,5),ym=sat.slice(0,7),obj=M.obj[ym]||440,cb=M.cib[ym]||CIB0,wdM=workDays(ym),t=today();
+  let wdW=0;for(let d=mon;d<=sat;d=addDays(d,1))if(isWork(d))wdW++;const k=wdW/wdM,planned=+((D.data&&D.data.parametres&&D.data.parametres.visites_jour)??8);
+  const W=rvStats(M,v,mon,sat),mStart=ym+'-01',Mo=rvStats(M,v,mStart,sat<t?sat:t);
+  const rows=[['Clients visités',Math.round(planned*wdW),W.vis,'—','—'],['Caisses rapides',Math.round(cb.rapide*k),W.cR,Mo.cR,cb.rapide],['Caisses moyennes',Math.round(cb.moyenne*k),W.cM,Mo.cM,cb.moyenne],['Caisses lentes',Math.round(cb.lente*k),W.cL,Mo.cL,cb.lente],
+    ['Points vendus',Math.round(obj*k),W.pv,Mo.pv,'—'],['Points validés (payés)',Math.round(obj*k),W.pval,Mo.pval,obj],['Nouveaux clients Elite',Math.max(1,Math.round((M.cibN[ym]??10)*k)),W.newC,Mo.newC,M.cibN[ym]??10]];
+  let worst=null;
+  const trs=rows.map(([l,tg,re,cu,tm])=>{const f=rvLight(re,tg),ratio=tg?re/tg:1;if(!worst||ratio<worst.r)worst={l,r:ratio,re,tg};return `<tr><td><b>${l}</b></td><td class="n">${fq(tg)}</td><td class="n"><b>${fq(Math.round(re*100)/100)}</b></td><td class="n">${fq(Math.round((re-tg)*100)/100)}</td><td class="n">${cu==='—'?'—':fq(Math.round(cu*100)/100)}</td><td class="n">${tm}</td>${rvFeuCell(f)}</tr>`}).join('')
+   +`<tr><td><b>Encaissé (HTG)</b></td><td class="n">—</td><td class="n"><b>${fmt(W.enc)}</b></td><td class="n">—</td><td class="n">${fmt(Mo.enc)}</td><td class="n">—</td>${rvFeuCell(null)}</tr>`
+   +`<tr><td><b>Crédits non soldés</b></td><td class="n">—</td><td class="n"><b>${W.open.length} · ${fmt(W.openAmt)}</b></td><td class="n">—</td><td class="n">—</td><td class="n">≥ 90 % sous 15 j</td>${rvFeuCell(null)}</tr>`
+   +`<tr><td><b>dont crédits à 10 j et plus</b></td><td class="n">0</td><td class="n"><b>${W.late10}</b></td><td class="n">${W.late10?'+'+W.late10:'0'}</td><td class="n">—</td><td class="n">0</td>${rvFeuCell(W.late10?'r':'g')}</tr>`
+   +`<tr><td><b>Ventes saisies le jour même</b></td><td class="n">100 %</td><td class="n"><b>${W.saisieN?Math.round(W.saisie/W.saisieN*100)+' %':'—'}</b></td><td class="n">—</td><td class="n">—</td><td class="n">—</td>${rvFeuCell(W.saisieN?rvLight(W.saisie,W.saisieN):null)}</tr>`;
+  const daysRow=[];for(let d=mon;d<=sat;d=addDays(d,1)){if(!isWork(d)){daysRow.push(`<td class="c" style="color:#8a93a6">${dShort(d)}<br><small>non travaillé</small></td>`);continue}if(d>t){daysRow.push(`<td class="c" style="color:#8a93a6">${dShort(d)}<br><small>à venir</small></td>`);continue}const F=rvFeu(M,v,d);daysRow.push(`<td class="c" style="background:${rvCol[F.worst][1]}">${dShort(d)}<br>${rvDot(F.f1)}${rvDot(F.f2)}${rvDot(F.f3)}<br><small>${fp(F.pts)} pts · ${F.visits} vis.</small></td>`)}
+  const due=W.open.map(o=>({o,due:addDays(o.date,DELAI)})).filter(x=>x.due<=addDays(sat,7)).sort((a,b)=>a.due<b.due?-1:1).slice(0,10);
+  const pros=Object.entries(M.meta).filter(([id,m])=>m.vendor===v&&m.prospect).slice(0,6);
+  return `<div class="rvpage">${rvHead('Revue de la semaine · '+esc(v),'Semaine du '+dShort(mon)+' au '+dShort(sat))}
+  <h1>Revue de la semaine — ${esc(v)}</h1><p class="lead">Samedi, 15 à 20 minutes. Les chiffres sont remplis par l’application (ventes Excel jusqu’au ${M.excelAu?dShort(M.excelAu):'—'} et ventes saisies dans l’app). On commence par ce qui a marché.</p>
+  <table class="rvt"><tr><th>Jours travaillés</th><th>Objectif du mois</th><th>Revue faite le</th></tr><tr><td>${W.days} / ${wdW}</td><td>${obj} pts · marge ${fmt(M.objMarge)} HTG · ≥ ${M.remu.pct_paye_min} % payé sous 15 j</td><td>……/……/20……</td></tr></table>
+  <h2>1. Mes chiffres de la semaine</h2>
+  <table class="rvt"><tr><th>Indicateur</th><th>Cible semaine</th><th>Réalisé</th><th>Écart</th><th>Cumul du mois</th><th>Cible du mois</th><th>Feu</th></tr>${trs}</table>
+  <p class="note">Cible de la semaine = cible du mois × jours travaillés de la semaine ÷ ${wdM} jours travaillés dans le mois. Feu : vert ≥ cible, jaune 70 à 99 %, rouge sous 70 %.</p>
+  <h2>Feu du jour de la semaine</h2><table class="rvt"><tr>${daysRow.join('')}</tr></table><p class="note">Points : ${rvDot('g')} Points du jour · Visites · Encaissement. Fond = couleur du jour.</p>
+  <h2>2. Ma réussite de la semaine</h2><table class="rvt"><tr style="height:46px"><td></td></tr></table>
+  <h2>3. Mon écart principal et sa cause</h2><table class="rvt"><tr><td class="lab">Écart suggéré</td><td><b>${worst?worst.l+' : '+fq(Math.round(worst.re*100)/100)+' sur '+fq(worst.tg)+' prévu':''}</b> (on peut en choisir un autre)</td></tr><tr style="height:24px"><td class="lab">Pourquoi ?</td><td></td></tr><tr style="height:24px"><td class="lab">Pourquoi ?</td><td></td></tr><tr style="height:24px"><td class="lab">Pourquoi ?</td><td></td></tr><tr style="height:24px"><td class="lab">Cause (ce qui dépend de moi)</td><td></td></tr></table>
+  </div><div class="rvpage">${rvHead('Revue de la semaine · '+esc(v),'Semaine du '+dShort(mon)+' au '+dShort(sat))}
+  <h2>4. Les crédits à faire rentrer d’ici le ${dShort(addDays(sat,7))}</h2><table class="rvt"><tr><th>Client</th><th>Reste à payer (HTG)</th><th>Vendu le</th><th>15e jour</th><th>Je passe le</th></tr>${due.map(x=>`<tr><td>${esc(M.names[x.o.cid]||x.o.cname||x.o.cid)}</td><td class="n">${fmt(oReste(x.o))}</td><td>${dShort(x.o.date)}</td><td style="${x.due<t?'color:#b3261e;font-weight:700':''}">${dShort(x.due)}${x.due<t?' (dépassé)':''}</td><td></td></tr>`).join('')||'<tr><td colspan="5" style="color:#5b6475">Aucun crédit à échéance cette semaine.</td></tr>'}</table>
+  <h2>5. Les prospects que je visite la semaine prochaine</h2><table class="rvt"><tr><th>Prospect</th><th>Zone</th><th>Téléphone</th><th>Huiles qu’il achète ailleurs</th><th>Je passe le</th></tr>${pros.map(([id,m])=>`<tr><td>${esc(m.name)}</td><td>${esc(m.zone||'')}</td><td>${esc(m.phone||'')}</td><td></td><td></td></tr>`).join('')}${rvBlank(Math.max(1,4-pros.length))}</table>
+  <h2>6. Mes 3 engagements pour la semaine prochaine</h2><table class="rvt"><tr><th style="width:24px">N°</th><th>Engagement (quoi, combien, chez qui)</th><th>Cible</th><th>Pour quand</th></tr><tr style="height:30px"><td>1</td><td></td><td></td><td></td></tr><tr style="height:30px"><td>2</td><td></td><td></td><td></td></tr><tr style="height:30px"><td>3</td><td></td><td></td><td></td></tr></table>
+  <h2>7. Les engagements de la semaine passée</h2><table class="rvt"><tr><th>Engagement</th><th style="width:70px">Tenu ?</th><th>Ce que j’en retiens</th></tr><tr style="height:26px"><td></td><td>Oui / Non</td><td></td></tr><tr style="height:26px"><td></td><td>Oui / Non</td><td></td></tr><tr style="height:26px"><td></td><td>Oui / Non</td><td></td></tr></table>
+  <h2>8. Direction</h2><table class="rvt"><tr style="height:30px"><td class="lab">Réussite que je reconnais</td><td></td></tr><tr style="height:30px"><td class="lab">Décision ou appui (stock, prix, client)</td><td></td></tr><tr style="height:30px"><td class="lab">Signatures</td><td>Vendeur : ………………………… Direction : …………………………</td></tr></table></div>`}
+function rvMonth(M,v,ym){
+  const pym=prevYm(ym),agg=monthAgg(M),a=agg[ym+'|'+v]||{},b=agg[pym+'|'+v]||{},obj=M.obj[ym]||440,cb=M.cib[ym]||CIB0,t=today();
+  const [y,m]=ym.split('-').map(Number),last=iso(new Date(y,m,0)),end=last<t?last:t;
+  const S2=rvStats(M,v,ym+'-01',end),SP=rvStats(M,v,pym+'-01',iso(new Date(y,m-1,0)));
+  const wdDone=(()=>{let c=0;for(let d=ym+'-01';d<=end;d=addDays(d,1))if(isWork(d))c++;return c})();
+  const visAvg=S2.days?S2.vis/S2.days:0,visAvgP=SP.days?SP.vis/SP.days:0;
+  const R=[['Points validés',obj,b.pts,a.pts],['Marge payée (HTG)',M.objMarge,b.marge,a.marge,'HTG'],['% payé sous 15 jours',M.remu.pct_paye_min,b.pct14,a.pct14,'%'],['Caisses rapides',cb.rapide,b.cR,a.cR],['Caisses moyennes',cb.moyenne,b.cM,a.cM],['Caisses lentes',cb.lente,b.cL,a.cL],
+    ['Clients actifs',(b.nClA||0)+5,b.nClA,a.nClA],['Nouveaux clients Elite',M.cibN[ym]??10,b.nN,a.nN],['Visites par jour (moyenne)',+((D.data&&D.data.parametres&&D.data.parametres.visites_jour)??8),visAvgP,visAvg]];
+  const f=(x,u)=>x==null||Number.isNaN(x)?'—':u==='HTG'?fmt(x):u==='%'?Math.round(x)+' %':fq(Math.round(x*100)/100);
+  let worst=null;const trs=R.map(([l,c,pv,cu,u])=>{const fe=cu==null?null:rvLight(cu,c),ratio=c?((cu||0)/c):1;if(cu!=null&&(!worst||ratio<worst.r))worst={l,r:ratio,cu,c,u};return `<tr><td><b>${l}</b></td><td class="n">${f(c,u)}</td><td class="n">${f(pv,u)}</td><td class="n"><b>${f(cu,u)}</b></td><td class="n">${cu!=null&&pv!=null?(cu-pv>=0?'+':'')+f(cu-pv,u):'—'}</td>${rvFeuCell(fe)}</tr>`}).join('');
+  const cnt={f1:{g:0,y:0,r:0},f2:{g:0,y:0,r:0},f3:{g:0,y:0,r:0},worst:{g:0,y:0,r:0}};for(let d=ym+'-01';d<=end;d=addDays(d,1)){if(!isWork(d))continue;const F=rvFeu(M,v,d);['f1','f2','f3','worst'].forEach(k=>cnt[k][F[k]]++)}
+  const fl=(l,k)=>`<tr><td><b>${l}</b></td><td class="n" style="color:#1e7d45;font-weight:700">${cnt[k].g}</td><td class="n" style="color:#a35a00;font-weight:700">${cnt[k].y}</td><td class="n" style="color:#b3261e;font-weight:700">${cnt[k].r}</td></tr>`;
+  const prevCl=new Set(M.allO.filter(o=>o.vend===v&&o.date.slice(0,7)===pym&&o.status!=='annulee').map(o=>o.cid)),curCl=new Set(M.allO.filter(o=>o.vend===v&&o.date.slice(0,7)===ym&&o.status!=='annulee').map(o=>o.cid));
+  const lost=[...prevCl].filter(c=>!curCl.has(c)).map(c=>M.names[c]||c).slice(0,12);
+  const sal=salaire(M.remu,ym,a.pts||0,obj,(a.pts||0)>=obj&&(a.marge||0)>=M.objMarge&&(a.pct14||0)>=+M.remu.pct_paye_min);
+  return `<div class="rvpage">${rvHead('Entretien mensuel · '+esc(v),ymLabel(ym))}
+  <h1>Entretien mensuel — ${esc(v)} — ${ymLabel(ym)}</h1><p class="lead">45 minutes. Les chiffres sont remplis par l’application${ym===t.slice(0,7)?' (mois en cours, '+wdDone+' jours travaillés sur '+workDays(ym)+')':''}. La Direction écrit les réponses pendant l’entretien : le vendeur parle, il n’a rien à rédiger.</p>
+  <div class="rvtiles"><div><b>${f(a.pts)}</b><small>points validés (${obj?Math.round((a.pts||0)/obj*100):0} % de ${obj})</small></div><div><b>${f(a.marge,'HTG')}</b><small>marge payée (HTG)</small></div><div><b>${f(a.pct14,'%')}</b><small>payé sous 15 jours</small></div><div><b>${a.nN||0}</b><small>nouveaux clients Elite</small></div></div>
+  <h2>1. Les chiffres du mois</h2><table class="rvt"><tr><th>Métrique</th><th>Cible</th><th>${ymLabel(pym)}</th><th>${ymLabel(ym)}</th><th>Évolution</th><th>Feu</th></tr>${trs}</table>
+  <h2>2. Le Feu du jour sur le mois</h2><table class="rvt"><tr><th>Axe</th><th>Jours verts</th><th>Jours jaunes</th><th>Jours rouges</th></tr>${fl('Couleur du jour','worst')}${fl('Points du jour','f1')}${fl('Visites','f2')}${fl('Encaissement','f3')}</table>
+  <h2>3. Ma rémunération</h2><table class="rvt"><tr><td class="lab">Formule</td><td>${fmt(M.remu.fixe)} + ${fq(a.pts||0)} pts × ${String(M.remu.taux).replace('.',',')} HTG${sal.extra?' + accélérateur '+fmt(sal.extra):''} = <b>${fmt(sal.formule)} HTG</b>${sal.garanti?' · garantie '+fmt(M.remu.garantie)+' HTG → <b>'+fmt(sal.total)+' HTG</b>':''}</td></tr><tr><td class="lab">Pour atteindre ${obj} pts</td><td>il manque ${fq(Math.max(0,obj-(a.pts||0)))} points, par exemple ${Math.ceil(Math.max(0,obj-(a.pts||0))/3)} caisses lentes (3 pts) ou ${Math.ceil(Math.max(0,obj-(a.pts||0))/2)} caisses de Castrol (2 pts).</td></tr></table>
+  </div><div class="rvpage">${rvHead('Entretien mensuel · '+esc(v),ymLabel(ym))}
+  <h2>4. Guide d’entretien (la Direction note les réponses)</h2>
+  <table class="rvt"><tr><th style="width:38%">Question</th><th>Réponse</th></tr>
+  <tr style="height:52px"><td><b>4.1 Ta réussite du mois</b> : qu’est-ce qui a le mieux marché, chez quel client ? On le garde comment ?</td><td></td></tr>
+  <tr style="height:52px"><td><b>4.2 Ton écart principal</b> : ${worst?'<b>'+worst.l+'</b> ('+f(worst.cu,worst.u)+' pour '+f(worst.c,worst.u)+')':''}. Pourquoi ? (5 pourquoi, jusqu’à ce qui dépend de toi)</td><td></td></tr>
+  <tr style="height:52px"><td><b>4.3 Clients actifs le mois passé qui n’ont pas acheté ce mois</b> : ${lost.length?esc(lost.join(', ')):'aucun'}. Que se passe-t-il chez eux ?</td><td></td></tr>
+  <tr style="height:44px"><td><b>4.4 Crédits</b> : ${S2.open.length} crédit(s) non soldé(s), ${fmt(S2.openAmt)} HTG, dont ${S2.late10} à 10 jours et plus. Quel plan pour les faire rentrer ?</td><td></td></tr>
+  <tr style="height:44px"><td><b>4.5 Prospects</b> : lesquels sont les plus proches d’une première commande ?</td><td></td></tr>
+  <tr style="height:44px"><td><b>4.6 Terrain</b> : ruptures qui ont fait perdre des ventes, prix de la concurrence, besoins des clients.</td><td></td></tr>
+  <tr style="height:44px"><td><b>4.7 Si tu dirigeais Elite</b>, serais-tu satisfait d’un vendeur avec ces résultats ? Que changerait-il en premier ?</td><td></td></tr></table>
+  <h2>5. Les 3 engagements du mois prochain</h2><table class="rvt"><tr><th style="width:24px">N°</th><th>Engagement</th><th>Indicateur et cible</th><th>Pour quand</th></tr><tr style="height:30px"><td>1</td><td></td><td></td><td></td></tr><tr style="height:30px"><td>2</td><td></td><td></td><td></td></tr><tr style="height:30px"><td>3</td><td></td><td></td><td></td></tr></table>
+  <h2>6. Direction</h2><table class="rvt"><tr style="height:30px"><td class="lab">Appui de la Direction (stock, prix, terrain)</td><td></td></tr><tr style="height:30px"><td class="lab">Objectifs validés pour le mois prochain</td><td></td></tr><tr style="height:30px"><td class="lab">Signatures</td><td>Vendeur : ………………………… Direction : …………………………</td></tr></table></div>`}
+function dirRevues(M){
+  const vs=((D.data&&D.data.vendeurs)||[]).filter(x=>x.active).map(x=>x.name),t=today();
+  D.rvV=D.rvV&&vs.includes(D.rvV)?D.rvV:(vs.includes('Davidson')?'Davidson':vs[0]);D.rvT=D.rvT||'semaine';
+  const lastMon=(()=>{let d=t;while(new Date(d+'T12:00:00').getDay()!==1)d=addDays(d,-1);return d})();
+  D.rvW=D.rvW||lastMon;D.rvM=D.rvM||t.slice(0,7);
+  const weeks=[];for(let i=0;i<10;i++)weeks.push(addDays(lastMon,-7*i));
+  const months=[];{let [y,m]=t.split('-').map(Number);for(let i=0;i<6;i++){months.push(iso(new Date(y,m-1-i,1)).slice(0,7))}}
+  if(!D.rvV)return '<div class="card empty">Aucun vendeur actif.</div>';
+  const doc=D.rvT==='semaine'?rvWeek(M,D.rvV,D.rvW):rvMonth(M,D.rvV,D.rvM);
+  return `<section class="card stack noprint"><b>Revues pré-remplies</b><p class="muted" style="margin:0;font-size:12.5px">Choisis le vendeur et la période : l’application remplit les chiffres, les feux, les crédits à relancer et les prospects. Imprime (ou enregistre en PDF) et utilise-la pendant la revue.</p>
+   <div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><label class="f">Vendeur<select data-rv="V">${vs.map(x=>`<option ${x===D.rvV?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
+   <label class="f">Type<select data-rv="T"><option value="semaine" ${D.rvT==='semaine'?'selected':''}>Revue de la semaine</option><option value="mois" ${D.rvT==='mois'?'selected':''}>Entretien mensuel</option></select></label>
+   ${D.rvT==='semaine'?`<label class="f">Semaine<select data-rv="W">${weeks.map(w=>`<option value="${w}" ${w===D.rvW?'selected':''}>du ${dShort(w)} au ${dShort(addDays(w,5))}</option>`).join('')}</select></label>`:`<label class="f">Mois<select data-rv="M">${months.map(x=>`<option value="${x}" ${x===D.rvM?'selected':''}>${ymLabel(x)}</option>`).join('')}</select></label>`}</div>
+   <div class="hstack"><button class="btn" data-act="dprint">Imprimer / PDF</button></div></section>
+  <div id="printzone" class="rvdoc">${doc}</div>`}
+
 // Croissance : les 3 métriques clés par agent, comparées au mois précédent
 function dirCroissance(M,agg){
   const ym=D.ym,pym=prevYm(ym),[y,m]=ym.split('-').map(Number);
@@ -1447,7 +1582,7 @@ function dirRender(){
   const tot=S2.vend.reduce((a,g)=>({valide:a.valide+g.valide,attente:a.attente+g.attente,cases:a.cases+g.cases,amt:a.amt+g.amt,late:a.late+g.lateAmt}),{valide:0,attente:0,cases:0,amt:0,late:0});
   const nV=Math.max(1,S2.vend.filter(g=>g.v!=='Point Vente').length);
   const nConf=M.orders.filter(o=>{const c0=o.confirmedAt||'';return (o.paidAt&&o.paidAt>c0)||(o.payments||[]).some(x=>x.at>c0)}).filter(o=>!(o.refusedAt&&o.refusedAt>=[...(o.payments||[]).map(x=>x.at),o.paidAt||''].sort().pop())).length;
-  const tabs=[['equipe','Équipe'],['croissance','Croissance'],['caisse','Encaissements'+(nConf?' ('+nConf+')':'')],['stock','Stock'],['carte','Carte'],['mois','Mois passés'],['controles','Contrôles'],['credits','Crédits'],['grille','Grille et objectif'],['vendeurs','Vendeurs']];
+  const tabs=[['equipe','Équipe'],['croissance','Croissance'],['caisse','Encaissements'+(nConf?' ('+nConf+')':'')],['stock','Stock'],['carte','Carte'],['mois','Mois passés'],['revues','Revues'],['controles','Contrôles'],['credits','Crédits'],['grille','Grille et objectif'],['vendeurs','Vendeurs']];
   let body='';
   const PREV=monthAgg(M);
   if(D.tab==='equipe'){
@@ -1489,6 +1624,8 @@ function dirRender(){
     body=dirControles(M,PREV);
   } else if(D.tab==='mois'){
     body=dirMonths(M);
+  } else if(D.tab==='revues'){
+    body=dirRevues(M);
   } else if(D.tab==='vendeurs'){
     const vs=(D.data&&D.data.vendeurs)||[];
     body=`<section class="card"><b>Vendeurs</b><div class="rows">${vs.map(x=>`<div class="row"><div class="main"><b>${esc(x.name)}</b></div><div class="end">${x.active?'<span class="chip c-ok">Actif</span>':'<span class="chip c-mute">Inactif</span>'}</div></div>`).join('')}</div></section>
@@ -1529,7 +1666,7 @@ function dirRender(){
    <button class="btn ghost" data-act="dlogout">Fermer la session Direction</button>`;
   if(D.tab==='carte')initDirMap(M);else if(MAP){try{MAP.remove()}catch(e){}MAP=null}
 }
-document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.mv){D.mv=e.target.value;dirRender();return}if(e.target.dataset&&e.target.dataset.mvf){D['mv'+e.target.dataset.mvf]=e.target.value;dirRender();return}if(e.target.id==='tk_v'){D.trk={vendor:e.target.value,date:null,pts:null};D.trk.pts=null;dirRender();return}if(e.target.id==='pa_prod'){const M=dirModel(),v2=e.target.value;$('#pa_new').hidden=v2!=='__new';if(v2!=='__new')$('#pa_prix').value=M.cost[v2]||'';return}const v=e.target.dataset&&e.target.dataset.allv;if(v)document.querySelectorAll('[data-pay][data-v="'+CSS.escape(v)+'"]').forEach(i=>i.checked=e.target.checked)});
+document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.mv){D.mv=e.target.value;dirRender();return}if(e.target.dataset&&e.target.dataset.rv){D['rv'+e.target.dataset.rv]=e.target.value;dirRender();return}if(e.target.dataset&&e.target.dataset.mvf){D['mv'+e.target.dataset.mvf]=e.target.value;dirRender();return}if(e.target.id==='tk_v'){D.trk={vendor:e.target.value,date:null,pts:null};D.trk.pts=null;dirRender();return}if(e.target.id==='pa_prod'){const M=dirModel(),v2=e.target.value;$('#pa_new').hidden=v2!=='__new';if(v2!=='__new')$('#pa_prix').value=M.cost[v2]||'';return}const v=e.target.dataset&&e.target.dataset.allv;if(v)document.querySelectorAll('[data-pay][data-v="'+CSS.escape(v)+'"]').forEach(i=>i.checked=e.target.checked)});
 document.addEventListener('click',async e=>{
   const t=e.target.closest('[data-act]');if(!t)return;const a=t.dataset.act;
   if(a==='godir'){closeSheet();route='dir';render();if(D.key)dirLoad();}
@@ -1538,6 +1675,7 @@ document.addEventListener('click',async e=>{
   else if(a==='dlogout'){D={key:null,data:null,loading:false,err:null,ym:today().slice(0,7),tab:'equipe',fetchedAt:null};try{localStorage.removeItem(DIR_KEY)}catch(e){}dirRender()}
   else if(a==='dtab'){D.tab=t.dataset.f;dirRender()}
   else if(a==='dreload')dirLoad();
+  else if(a==='dprint'){window.print()}
   else if(a==='dmprev'||a==='dmnext'){const [y,m]=D.ym.split('-').map(Number);D.ym=iso(new Date(y,m-1+(a==='dmnext'?1:-1),1)).slice(0,7);dirRender()}
   else if(a==='dsetpin'){try{await dirCall({action:'setPin',vendor:$('#vname').value,pin:$('#vpin').value});toast('Vendeur enregistré');dirLoad()}catch(err){toast(err.message)}}
   else if(a==='dchangekey'){
