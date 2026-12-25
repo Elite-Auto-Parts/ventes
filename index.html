@@ -478,7 +478,7 @@ async function pullConfig(force){
     const rows=await g.json(),objs=await o.json();
     if(Array.isArray(rows)&&rows.length){
       const act=new Set(rows.map(r=>r.id));
-      rows.forEach(r=>{const p=S.products.find(x=>x.id===r.id);const v={id:r.id,name:r.name,pts:+r.pts,price:+r.price,combo:+r.combo,stock:+r.stock,reserve:+r.reserve||0,engage:+r.engage||0,sort:+r.sort,categorie:r.categorie,active:true};if(p)Object.assign(p,v);else S.products.push(v)});
+      rows.forEach(r=>{const p=S.products.find(x=>x.id===r.id);if(p&&p.srv&&+r.stock>(+p.stock||0)+1){p.newAt=today();p.newQty=+r.stock-(+p.stock||0)}if(p)p.srv=1;const v={id:r.id,name:r.name,pts:+r.pts,price:+r.price,combo:+r.combo,stock:+r.stock,reserve:+r.reserve||0,engage:+r.engage||0,sort:+r.sort,categorie:r.categorie,active:true};if(p)Object.assign(p,v);else S.products.push({...v,srv:1})});
       S.products.forEach(p=>{if(!act.has(p.id))p.active=false});
     }
     if(Array.isArray(objs))objs.forEach(x=>{S.objectives[x.ym]=+x.points;(S.cibles=S.cibles||{})[x.ym]={rapide:+x.cible_rapide||0,moyenne:+x.cible_moyenne||0,lente:+x.cible_lente||0};(S.cibNew=S.cibNew||{})[x.ym]=x.nouveaux_clients!=null?+x.nouveaux_clients:10});
@@ -1015,11 +1015,28 @@ function ordersView(){
   const lab={attente:'À livrer',credit:'Crédits à encaisser',mois:'Ce mois',tout:'Tout'};
   const list=S.orders.filter(F[oFilter]).sort((a,b)=>a.date<b.date?1:-1);
   const credTot=S.orders.filter(F.credit).reduce((s,o)=>s+resteDu(o),0);
+  const avP=S.products.filter(p=>p.active!==false&&avail(p.id)>0&&avail(p.id)!==Infinity).sort((a,b)=>isNewStock(b)-isNewStock(a)||a.name.localeCompare(b.name));
+  if(oOil&&!S.products.some(p=>p.id===oOil))oOil='';
+  const listO=oOil?list.filter(o=>o.lines.some(l=>l.pid===oOil)):list;
+  const fresh=avP.filter(isNewStock);
   return `<h2 style="font-size:20px">Commandes</h2>
-  <div class="seg">${Object.keys(F).map(k=>`<button data-act="of" data-f="${k}" class="${oFilter===k?'on':''}">${lab[k]}<span class="n">${S.orders.filter(F[k]).length}</span></button>`).join('')}</div>
+  ${fresh.map(p=>`<div class="card hstack" style="justify-content:space-between;background:var(--brand-soft);border-color:var(--brand)"><span><b>Nouveau stock : ${esc(p.name)}</b><br><small class="muted">${fq(avail(p.id))} caisses disponibles · ${buyersOf(p.id).length} de tes clients l’achètent déjà</small></span>${oOil===p.id?'':`<button class="btn sm" data-act="ooil" data-id="${esc(p.id)}">Voir les clients</button>`}</div>`).join('')}
+  <label class="f">Huile disponible : voir les clients qui l’achètent<select data-oil="1"><option value="">Toutes les huiles</option>${avP.map(p=>`<option value="${esc(p.id)}" ${p.id===oOil?'selected':''}>${isNewStock(p)?'★ ':''}${esc(p.name)} · ${fq(avail(p.id))} caisses dispo</option>`).join('')}${oOil&&!avP.some(p=>p.id===oOil)?`<option value="${esc(oOil)}" selected>${esc(P(oOil).name)} (plus en stock)</option>`:''}</select></label>
+  ${oOil?buyersCard(oOil):''}
+  <div class="seg">${Object.keys(F).map(k=>`<button data-act="of" data-f="${k}" class="${oFilter===k?'on':''}">${lab[k]}<span class="n">${S.orders.filter(F[k]).filter(o=>!oOil||o.lines.some(l=>l.pid===oOil)).length}</span></button>`).join('')}</div>
   ${oFilter==='credit'?`<div class="card hstack" style="justify-content:space-between"><span class="muted">Total à encaisser</span><b class="num" style="color:var(--bad)">${fmt(credTot)} HTG</b></div>`:''}
-  <section class="card"><div class="rows">${list.slice(0,150).map(o=>orderRow(o)).join('')||'<div class="empty">Rien ici.</div>'}</div></section>`;
+  <section class="card"><div class="rows">${listO.slice(0,150).map(o=>orderRow(o)).join('')||'<div class="empty">Rien ici.</div>'}</div></section>`;
 }
+let oOil='';
+// Arrivages connus avant cette fonction (lot Rallye de décembre)
+const NEW_SEED={rallye4t:'2026-12-25'};
+const isNewStock=p=>{const d=p&&(p.newAt||NEW_SEED[p.id]);return d&&days(d,today())<=10&&days(d,today())>=0?1:0};
+function buyersOf(pid){const by={};S.orders.forEach(o=>{if(o.status==='annulee')return;o.lines.forEach(l=>{if(l.pid!==pid)return;const b=by[o.cid]||(by[o.cid]={cid:o.cid,q:0,n:0,last:''});b.q+=+l.qty||0;b.n++;if(o.date>b.last)b.last=o.date})});
+  return Object.values(by).filter(b=>C(b.cid)).sort((a,b)=>a.last<b.last?1:a.last>b.last?-1:b.q-a.q)}
+function buyersCard(pid){const bs=buyersOf(pid),p=P(pid),a=avail(pid);
+  return `<section class="card"><div class="hstack" style="justify-content:space-between"><b>Clients qui achètent ${esc(p.name)}</b><button class="btn sm ghost" data-act="ooil" data-id="">Fermer</button></div>
+  <small class="muted">${a>0&&a!==Infinity?fq(a)+' caisses disponibles. ':''}Appelle-les ou passe les voir en premier : ils connaissent déjà cette huile.</small>
+  <div class="rows">${bs.map(b=>{const c=C(b.cid),k=clientInfo(c),tel=(c.phone||'').split('/')[0].trim();return `<div class="row"><div class="main tap" data-act="client" data-id="${esc(c.id)}"><b>${esc(c.name)}</b><small>${fq(b.q)} caisse${b.q>1?'s':''} en ${b.n} commande${b.n>1?'s':''} · dernière ${ago(days(b.last,today()))}${c.zone?' · '+esc(c.zone):''}${k.credit?' · <span style="color:var(--bad)">crédit '+fmt(k.credit)+'</span>':''}</small></div><div class="end hstack">${tel?`<a class="btn sm ghost" href="tel:${esc(tel)}">Appeler</a>`:''}<button class="btn sm" data-act="sellto" data-id="${esc(c.id)}">Vendre</button></div></div>`}).join('')||'<div class="empty">Aucun de tes clients n’a encore acheté cette huile : propose-la à tes clients d’huiles proches.</div>'}</div></section>`}
 
 /* ---------- Alertes ---------- */
 function alertsView(){
@@ -1136,6 +1153,7 @@ document.addEventListener('click',e=>{
     case 'vplan':{const k=today();S.visitsPlanned[k]=Math.max(0,(S.visitsPlanned[k]||0)+Number(t.dataset.d));save();renderView();break}
     case 'cf':cFilter=t.dataset.f;renderView();break;
     case 'of':oFilter=t.dataset.f;renderView();break;
+    case 'ooil':oOil=id||'';renderView();scrollTo(0,0);break;
     case 'client':clientSheet(id||t.dataset.cid);break;
     case 'gorder':oFilter=id==='credit'?'credit':'attente';tab='orders';renderView();break;
     case 'sellto':cart=newCart(id);tab='sell';closeSheet();renderView();scrollTo(0,0);break;
@@ -1236,6 +1254,7 @@ document.addEventListener('input',e=>{
   if(e.target.id==='cdate'&&cart)cart.date=e.target.value||today();
 });
 document.addEventListener('change',e=>{
+  if(e.target.dataset&&e.target.dataset.oil){oOil=e.target.value;renderView();return}
   const q=e.target.dataset&&e.target.dataset.qin;
   // pas de re-rendu ici : sinon le champ suivant perd le focus quand le vendeur passe d'une huile à l'autre
   if(q&&cart){const v=parseFloat(String(e.target.value).replace(',','.'));let n=isFinite(v)&&v>0?Math.round(v*2)/2:0;const a=avail(q);if(n>a){toast('Seulement '+fq(a)+' caisse(s) disponible(s) pour '+P(q).name);n=Math.floor(a*2)/2}cart.q[q]=n;e.target.value=n||'';
