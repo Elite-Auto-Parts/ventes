@@ -337,7 +337,7 @@ const iso=d=>{const x=new Date(d);return x.getFullYear()+'-'+String(x.getMonth()
 const today=()=>iso(new Date());
 const parse=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 const days=(a,b)=>Math.round((parse(b)-parse(a))/DAY);
-const addDays=(s,n)=>iso(parse(s).getTime()+n*DAY);
+const addDays=(s,n)=>{const [y,m,d]=s.split('-').map(Number);return iso(new Date(y,m-1,d+n,12))};
 const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const MC=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
 const dShort=s=>{const d=parse(s);return d.getDate()+' '+MC[d.getMonth()]};
