@@ -23,6 +23,12 @@
   .rvpage{max-width:none;margin:0;page-break-after:always;break-after:page}
   .rvhead,.rvt th,.rvtiles div,.rvt td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+.stages{display:flex;flex-wrap:wrap;gap:6px}.stages button{border:1.5px solid var(--line);background:var(--surface);border-radius:99px;padding:7px 11px;font-weight:600;font-size:13px}
+.stages button.on{border-color:var(--brand);background:var(--brand-soft);color:var(--pts)}.stages button.lost.on{border-color:var(--bad);background:#fbe9e7;color:var(--bad)}
+.funnel{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.funnel div{background:var(--brand-soft);border-radius:10px;padding:8px;text-align:center}.funnel b{display:block;font-size:20px;color:var(--pts)}.funnel small{font-size:11px;color:var(--muted)}
+.card .bar{background:var(--line);margin-top:0}.card .bar i{display:block;height:100%;border-radius:99px}
+.callout{background:var(--brand-soft);border-radius:10px;padding:8px 10px}
 </style>
 <script>window.__PWA__=true</script></head><body>
 <title>Elite Ventes</title>
@@ -487,7 +493,7 @@ function mergeOps(ops){if(!Array.isArray(ops)||!S)return 0;S.seenOps=S.seenOps||
   ops.forEach(x=>{if(!x||!x.id||S.seenOps[x.id])return;const p=x.payload||{};
     if(x.type==='client.cree'){if(p.id&&!C(p.id)){S.clients.push({logs:[],next:null,...p,vend:S.vendor});n++}}
     else if(x.type==='client.update'){const c=C(p.id);if(c){const {id,...r}=p;Object.assign(c,r)}}
-    else if(x.type==='client.suivi'){const c=C(p.cid);if(c){c.logs=c.logs||[];if(!c.logs.some(l=>l.date===p.date&&l.type===p.type&&(l.note||'')===(p.note||''))){const {cid,next,...l}=p;c.logs.push(l);if(next!==undefined)c.next=next;n++}}}
+    else if(x.type==='client.suivi'){const c=C(p.cid);if(c){c.logs=c.logs||[];if(!c.logs.some(l=>l.date===p.date&&l.type===p.type&&(l.note||'')===(p.note||''))){const {cid,...l}=p;c.logs.push(l);if(p.next!==undefined)c.next=p.next;if(p.action!==undefined)c.action=p.action;n++}}}
     else if(x.type==='vente.creee'){if(p.id&&!S.orders.some(o=>o.id===p.id)){S.orders.push({...p,vend:S.vendor,src:'app'});n++}}
     else if(x.type==='vente.acompte'){const o=S.orders.find(o=>o.id===p.id);if(o){o.payments=o.payments||[];if(!o.payments.some(y=>y.pid===p.pid)){o.payments.push({pid:p.pid,amt:+p.amt||0,at:p.at});n++}}}
     else if(x.type==='vente.payee'){const o=S.orders.find(o=>o.id===p.id);if(o&&!o.paidAt){o.paidAt=p.at;o.refusedAt=null;n++}}
@@ -541,7 +547,7 @@ setInterval(()=>{if(!S||!navigator.onLine)return;if(S.outbox.length){S.sync.err=
 
 /* ---------- UI state ---------- */
 let cView='list',mapF={client:true,prospect:true};
-let tab='home', ym=today().slice(0,7), cFilter='alerte', cQuery='', oFilter='attente';
+let tab='home', ym=today().slice(0,7), cFilter='jour', cQuery='', oFilter='attente';
 let cart=null;
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2400)}
 
@@ -803,20 +809,86 @@ function salaryCard(st,obj){
 }
 
 /* ---------- Clients ---------- */
+/* ---------- CRM terrain : fiche de visite, tournée du jour, parcours des prospects ---------- */
+const BUTS=['Prendre une commande','Encaisser un crédit','Présenter une huile','Prospection','Livraison','Fidélisation'];
+const RESULTATS=['Commande prise','Paiement reçu','Intéressé','Pas de besoin maintenant','Refus','Absent / fermé'];
+const STAGES=[['identifie','1. Identifié','Je connais la boutique, je n’ai pas encore parlé au décideur'],['contacte','2. Contacté','J’ai parlé au décideur'],['interesse','3. Intéressé','Je connais son besoin, ses huiles et son fournisseur'],['offre','4. Offre / essai','Je lui ai fait une proposition (essai, combinaison, crédit…)'],['client','Client','Première commande passée'],['perdu','Perdu','Pas pour le moment']];
+const STAGE_L=Object.fromEntries(STAGES.map(s=>[s[0],s[1]]));
+const FREINS=['Content de son fournisseur','Prix','Veut du crédit','Pas encore confiance','Pas le décideur','Stock plein','Veut une huile que nous n’avons pas','Autre'];
+const LEVIERS_C=['Huile équivalente','Caisse d’essai','Combinaison de caisses','Crédit 15 jours','Son gain à la revente','Visite régulière','Recommandation'];
+const stageOf=c=>c.status!=='prospect'?(c.stage==='perdu'?'perdu':'client'):(c.stage&&c.stage!=='client'?c.stage:((c.logs||[]).length?'contacte':'identifie'));
+const opts=(arr,cur,empty)=>(empty?`<option value="">${empty}</option>`:'')+arr.map(x=>`<option ${x===cur?'selected':''}>${esc(x)}</option>`).join('');
+function lastLog(c){const l=c.logs||[];return l.length?l[l.length-1]:null}
+function visitForm(c,k){
+  const butDef=c.status==='prospect'?'Prospection':k.credit>0?'Encaisser un crédit':'Prendre une commande';
+  return `<div class="card stack"><b>Fiche de visite</b>
+    ${c.action?`<div class="callout" style="margin:0"><small class="muted">Prévu${c.next?' le '+dShort(c.next):''}</small><br><b>${esc(c.action)}</b></div>`:''}
+    <div class="choice" id="ltype">${['Visite','Appel','WhatsApp'].map((t,i)=>`<button data-act="ltype" data-t="${t}" class="${i===0?'on':''}">${t}</button>`).join('')}</div>
+    <label class="f">Ce que je venais faire<select id="lbut">${opts(BUTS,butDef)}</select></label>
+    <label class="f">Résultat<select id="lres">${opts(RESULTATS,'','Choisir…')}</select></label>
+    <label class="f">Ce que j’ai fait, ce que j’ai appris<textarea id="lnote" rows="2" placeholder="Ex. : a écouté l’argument Havoline 40, achète une autre marque à 9 000 HTG"></textarea></label>
+    <label class="f">Prochaine action<input id="laction" placeholder="Ex. : revenir avec une caisse d’essai Havoline 40"></label>
+    <label class="f">Pour quand<input id="lnext" type="date" value="${addDays(today(),7)}"></label>
+    <button class="btn sec" data-act="addlog" data-id="${esc(c.id)}">Enregistrer la visite</button></div>`}
+function prospectForm(c){
+  const st=stageOf(c);if(st==='client')return '';
+  return `<div class="card stack"><b>Parcours du prospect</b><small class="muted">Fais-le avancer d’une étape à chaque visite.</small>
+    <div class="stages" id="pst">${STAGES.filter(s=>s[0]!=='client').map(s=>`<button data-act="pstage" data-s="${s[0]}" class="${s[0]===st?'on':''} ${s[0]==='perdu'?'lost':''}" title="${esc(s[2])}">${s[1]}</button>`).join('')}</div>
+    <small class="muted" id="pstd">${esc((STAGES.find(s=>s[0]===st)||[])[2]||'')}</small>
+    <div class="grid2"><label class="f">Fournisseur actuel<input id="pfour" value="${esc(c.four||'')}" placeholder="Chez qui il achète"></label>
+    <label class="f">Potentiel (caisses / mois)<input id="ppot" type="number" inputmode="decimal" min="0" value="${esc(c.pot??'')}"></label></div>
+    <label class="f">Huiles qu’il achète ailleurs<input id="phuiles" value="${esc(c.huiles||'')}" placeholder="Ex. : Total 40, Shell 2T"></label>
+    <div class="grid2"><label class="f">Ce qui le freine<select id="pfrein">${opts(FREINS,c.frein,'—')}</select></label>
+    <label class="f">Mon levier<select id="plev">${opts(LEVIERS_C,c.levier,'—')}</select></label></div>
+    <button class="btn sec" data-act="psave" data-id="${esc(c.id)}">Enregistrer le parcours</button>
+    <small class="muted">Quand il passe sa première commande, il devient client tout seul.</small></div>`}
+function logRow(l){const t=[l.but,l.res].filter(Boolean).join(' → ');
+  return `<div class="row"><div class="main"><b>${esc(l.type||'Suivi')}${t?' · '+esc(t):''}</b><small>${esc(l.note||'')}${l.action?`<br>➜ ${esc(l.action)}${l.next?' (le '+dShort(l.next)+')':''}`:''}</small></div><div class="end muted num">${dShort(l.date)}</div></div>`}
+function tourneeView(info){
+  const t=today(),planned=S.params&&S.params.visites_jour!=null?+S.params.visites_jour:8;
+  const done=[];S.clients.forEach(c=>(c.logs||[]).forEach(l=>{if(l.date===t)done.push({c,l})}));
+  const sold=new Set(S.orders.filter(o=>o.date===t&&o.status!=='annulee').map(o=>o.cid));
+  const seen=new Set([...done.map(x=>x.c.id),...sold]);
+  const docN=new Set(done.filter(x=>x.l.but||x.l.res).map(x=>x.c.id)).size;
+  const due=S.clients.filter(c=>c.next&&c.next<=t&&!done.some(x=>x.c.id===c.id)).sort((a,b)=>a.next<b.next?-1:1);
+  const cred=S.orders.filter(o=>o.pay==='credit'&&!o.paidAt&&o.status!=='annulee'&&resteDu(o)>0&&days(o.date,t)>=12&&days(o.date,t)<=DELAI&&!seen.has(o.cid));
+  const credC=[...new Set(cred.map(o=>o.cid))].filter(id=>!due.some(c=>c.id===id)).map(id=>C(id)).filter(Boolean);
+  const pct=Math.min(100,Math.round(seen.size/planned*100)),col=seen.size>=planned?'var(--ok)':seen.size>=planned*0.7?'var(--warn)':'var(--bad)';
+  return `<section class="card stack"><div class="hstack" style="justify-content:space-between"><b>Ma tournée du jour</b><span class="num"><b style="color:${col}">${seen.size}</b> / ${planned} visites</span></div>
+    <div class="bar"><i style="width:${pct}%;background:${col}"></i></div>
+    <small class="muted">${docN} visite(s) documentée(s) avec le but et le résultat. Ouvre le client, remplis la fiche de visite : ce que tu venais faire, ce que tu as fait, la prochaine action.</small></section>
+  <section class="card"><b>À faire aujourd’hui</b><div class="rows">${due.map(c=>`<div class="row tap" data-act="client" data-id="${esc(c.id)}"><div class="main"><b>${esc(c.name)}</b><small>${esc(c.action||'Relance prévue')}${c.next<t?' · <span style="color:var(--bad)">en retard depuis le '+dShort(c.next)+'</span>':''}</small></div><div class="end">${c.status==='prospect'?`<span class="chip c-info">${esc(STAGE_L[stageOf(c)]||'Prospect')}</span>`:'<span class="chip c-warn">Relance</span>'}</div></div>`).join('')}
+    ${credC.map(c=>`<div class="row tap" data-act="client" data-id="${esc(c.id)}"><div class="main"><b>${esc(c.name)}</b><small>Crédit de ${fmt(info.get(c.id).credit)} HTG bientôt à 15 jours : passer encaisser</small></div><div class="end"><span class="chip c-bad">Crédit</span></div></div>`).join('')}
+    ${!due.length&&!credC.length?'<div class="empty">Rien de prévu : choisis des clients à relancer ou des prospects à faire avancer.</div>':''}</div></section>
+  <section class="card"><b>Fait aujourd’hui</b><div class="rows">${done.map(({c,l})=>`<div class="row tap" data-act="client" data-id="${esc(c.id)}"><div class="main"><b>${esc(c.name)}</b><small>${esc([l.type,l.but,l.res].filter(Boolean).join(' · '))}${l.note?'<br>'+esc(l.note):''}${l.action?`<br>➜ ${esc(l.action)}${l.next?' (le '+dShort(l.next)+')':''}`:''}</small></div><div class="end">${l.res?`<span class="chip ${/Commande|Paiement/.test(l.res)?'c-ok':/Intéressé/.test(l.res)?'c-info':'c-mute'}">${esc(l.res)}</span>`:'<span class="chip c-warn">À compléter</span>'}</div></div>`).join('')}
+    ${[...sold].filter(id=>!done.some(x=>x.c.id===id)).map(id=>{const c=C(id);return c?`<div class="row tap" data-act="client" data-id="${esc(c.id)}"><div class="main"><b>${esc(c.name)}</b><small>Vente enregistrée · fiche de visite à remplir</small></div><div class="end"><span class="chip c-ok">Vente</span></div></div>`:''}).join('')}
+    ${!seen.size?'<div class="empty">Aucune visite notée aujourd’hui.</div>':''}</div></section>`}
+function pipelineView(info,q){
+  const t=today(),ym=t.slice(0,7);
+  const pros=S.clients.filter(c=>c.status==='prospect'||c.stage==='perdu').filter(c=>!q||(c.name+' '+c.zone+' '+c.phone).toLowerCase().includes(q));
+  const conv=S.clients.filter(c=>c.convertedAt&&c.convertedAt.slice(0,7)===ym);
+  const by={};pros.forEach(c=>{const s=stageOf(c);(by[s]=by[s]||[]).push(c)});
+  const card=c=>{const late=c.next&&c.next<t;return `<div class="row tap" data-act="client" data-id="${esc(c.id)}"><div class="main"><b>${esc(c.name)}</b><small>${esc(c.zone||'Zone ?')}${c.pot?' · '+fq(+c.pot)+' c./mois':''}${c.frein?' · frein : '+esc(c.frein):''}${c.levier?' · levier : '+esc(c.levier):''}<br>${c.action?'➜ '+esc(c.action):c.next?'➜ Relance prévue':'<span style="color:var(--warn)">Pas de prochaine action</span>'}${c.next?` <span style="${late?'color:var(--bad);font-weight:600':''}">(${late?'en retard, ':''}${dShort(c.next)})</span>`:''}</small></div></div>`};
+  return `<section class="card stack"><b>Mes prospects : du premier contact à la première commande</b>
+    <div class="funnel">${STAGES.filter(s=>s[0]!=='perdu').map(s=>`<div><b class="num">${s[0]==='client'?conv.length:(by[s[0]]||[]).length}</b><small>${s[0]==='client'?'Devenus clients ce mois':s[1]}</small></div>`).join('')}</div>
+    <small class="muted">Objectif : 10 nouveaux clients par mois. Chaque visite, fais avancer un prospect d’une étape : connaître son fournisseur et ses huiles, trouver ce qui le freine, choisir un levier, fixer la prochaine action.</small></section>
+  ${STAGES.filter(s=>s[0]!=='client').map(s=>(by[s[0]]||[]).length?`<section class="card"><div class="hstack" style="justify-content:space-between"><b>${s[1]}</b><small class="muted">${esc(s[2])}</small></div><div class="rows">${by[s[0]].sort((a,b)=>(a.next||'9')<(b.next||'9')?-1:1).map(card).join('')}</div></section>`:'').join('')}
+  ${!pros.length?'<div class="card empty">Aucun prospect. Ajoute les boutiques et garages de ta zone avec « + Client ».</div>':''}`}
+
 function clientsView(){
   const A=alerts(),alertIds=new Set(A.filter(a=>a.cid&&(a.kind==='stock'||a.kind==='relance')).map(a=>a.cid));
   const info=new Map(S.clients.map(c=>[c.id,clientInfo(c)]));
-  const filters={alerte:c=>alertIds.has(c.id),tous:()=>true,credit:c=>info.get(c.id).credit>0,prospect:c=>c.status==='prospect'};
-  const counts=Object.fromEntries(Object.entries(filters).map(([k,f])=>[k,S.clients.filter(f).length]));
+  const filters={jour:()=>false,alerte:c=>alertIds.has(c.id),tous:()=>true,credit:c=>info.get(c.id).credit>0,prospect:c=>c.status==='prospect'};
+  const counts=Object.fromEntries(Object.entries(filters).map(([k,f])=>[k,S.clients.filter(f).length]));counts.jour=new Set([...S.clients.filter(c=>(c.logs||[]).some(l=>l.date===today())).map(c=>c.id),...S.orders.filter(o=>o.date===today()&&o.status!=='annulee').map(o=>o.cid)]).size;
   const q=cQuery.trim().toLowerCase();
   let list=S.clients.filter(filters[cFilter]).filter(c=>!q||(c.name+' '+c.zone+' '+c.phone).toLowerCase().includes(q));
   list.sort((a,b)=>{const ia=info.get(a.id),ib=info.get(b.id);return (ib.last||'')<(ia.last||'')?-1:(ib.last||'')>(ia.last||'')?1:a.name.localeCompare(b.name)});
-  const lab={alerte:'À suivre',tous:'Tous',credit:'Crédit ouvert',prospect:'Prospects'};
+  const lab={jour:'Tournée du jour',alerte:'À suivre',tous:'Tous',credit:'Crédit ouvert',prospect:'Prospects'};
   const toggle=`<div class="seg"><button data-act="cview" data-v="list" class="${cView==='list'?'on':''}">Liste</button><button data-act="cview" data-v="map" class="${cView==='map'?'on':''}">Carte</button></div>`;
   if(cView==='map')return toggle+agentMapView(info,alertIds);
   return toggle+`<div class="hstack"><input class="search" id="cq" type="search" placeholder="Chercher un client, une zone, un numéro" value="${esc(cQuery)}" style="flex:1"><button class="btn sec" data-act="newclient">+ Client</button></div>
   <div class="seg">${Object.keys(filters).map(k=>`<button data-act="cf" data-f="${k}" class="${cFilter===k?'on':''}">${lab[k]}<span class="n">${counts[k]}</span></button>`).join('')}</div>
-  <section class="card"><div class="rows">${list.map(c=>clientRow(c,info.get(c.id),A)).join('')||'<div class="empty">Aucun client dans ce filtre.</div>'}</div></section>`;
+  ${cFilter==='jour'?tourneeView(info):cFilter==='prospect'?pipelineView(info,q):`<section class="card"><div class="rows">${list.map(c=>clientRow(c,info.get(c.id),A)).join('')||'<div class="empty">Aucun client dans ce filtre.</div>'}</div></section>`}`;
 }
 function vol90(c){const lim=addDays(today(),-90);return S.orders.filter(o=>o.cid===c.id&&o.date>=lim&&o.status!=='annulee').reduce((s,o)=>s+orderCases(o),0)}
 function agentMapView(info,alertIds){
@@ -848,7 +920,7 @@ function clientRow(c,k,A){
   const a=A.find(x=>x.cid===c.id&&(x.kind==='stock'||x.kind==='relance'));
   let chip='';
   if(a)chip=`<span class="chip ${a.kind==='stock'?(a.lvl==='bad'?'c-bad':'c-warn'):a.lvl==='bad'?'c-bad':a.lvl==='info'?'c-info':'c-warn'}">${a.kind==='stock'?'Stock fini ?':c.status==='prospect'?'Prospect':'À relancer'}</span>`;
-  else if(c.status==='prospect')chip='<span class="chip c-info">Prospect</span>';
+  else if(c.status==='prospect')chip=`<span class="chip c-info">${esc(STAGE_L[stageOf(c)]||'Prospect')}</span>`;
   else chip='<span class="chip c-ok">Actif</span>';
   return `<div class="row tap" data-act="client" data-id="${esc(c.id)}"><div class="main"><b>${esc(c.name)}</b><small>${esc(c.zone||'Zone ?')} · ${k.last?'dernière cde '+ago(k.since):'aucune commande'}${k.credit?' · <span style="color:var(--bad)">crédit '+fmt(k.credit)+'</span>':''}</small></div><div class="end">${chip}</div></div>`;
 }
@@ -856,7 +928,7 @@ function clientSheet(id){
   const c=C(id),k=clientInfo(c);
   const logs=(c.logs||[]).slice().reverse();
   openSheet(`<div class="sheet-head"><h2>${esc(c.name)}</h2><button class="close" data-act="close" aria-label="Fermer">×</button></div>
-  <div class="hstack">${c.status==='prospect'?'<span class="chip c-info">Prospect</span>':'<span class="chip c-ok">Client</span>'}<span class="chip c-mute">${esc(c.zone||'Zone ?')}</span>${c.next?`<span class="chip c-warn">Relance le ${dShort(c.next)}</span>`:''}</div>
+  <div class="hstack">${c.status==='prospect'?`<span class="chip c-info">Prospect · ${esc(STAGE_L[stageOf(c)]||'')}</span>`:'<span class="chip c-ok">Client</span>'}<span class="chip c-mute">${esc(c.zone||'Zone ?')}</span>${c.next?`<span class="chip c-warn">Relance le ${dShort(c.next)}</span>`:''}</div>
   <div class="card stack" style="padding:10px 12px">${c.lat!=null?`<div class="hstack" style="justify-content:space-between"><span><b>📍 Position GPS</b><br><small class="muted">enregistrée le ${dShort(String(c.gpsAt||'').slice(0,10)||today())} · précision ±${c.acc||'?'} m</small></span><span class="hstack"><button class="btn sm sec" data-act="cmap" data-id="${esc(c.id)}">Carte</button><a class="btn sm ghost" href="${gmaps(c.lat,c.lng)}" target="_blank" rel="noopener">Itinéraire</a><button class="btn sm ghost" data-act="cgps" data-id="${esc(c.id)}">Mettre à jour</button></span></div>`:`<div class="hstack" style="justify-content:space-between"><span><b>Pas de position GPS</b><br><small class="muted">À faire quand tu es devant la boutique du client</small></span><button class="btn sm" data-act="cgps" data-id="${esc(c.id)}">Enregistrer la position</button></div>`}<div id="gpsmsg"></div></div>
   <div class="phone">${c.phone?c.phone.split('/').map(p=>`<code>${esc(p.trim())}</code><a class="btn sm sec" href="tel:${esc(p.trim())}">Appeler</a><a class="btn sm ghost" href="https://wa.me/509${esc(p.trim().replace(/\D/g,''))}" target="_blank" rel="noopener">WhatsApp</a>`).join(''):'<span class="muted">Pas de numéro</span>'}</div>
   <div class="kv">
@@ -869,14 +941,10 @@ function clientSheet(id){
   </div>
   ${k.top.length?`<div class="card"><b>Panier habituel</b><div class="rows">${k.top.map(([pid,q])=>`<div class="row"><div class="main">${esc(P(pid).name)}</div><div class="end num">${fq(q)} caisses</div></div>`).join('')}</div></div>`:''}
   <button class="btn full" data-act="sellto" data-id="${esc(c.id)}">Nouvelle vente pour ce client</button>
-  <div class="card stack"><b>Noter un suivi</b>
-    <div class="choice" id="ltype">${['Appel','Visite','WhatsApp'].map((t,i)=>`<button data-act="ltype" data-t="${t}" class="${i===1?'on':''}">${t}</button>`).join('')}</div>
-    <label class="f">Résultat<input id="lnote" placeholder="Ex. : rappelle vendredi, veut du Castrol"></label>
-    <label class="f">Prochaine relance<input id="lnext" type="date" value="${addDays(today(),7)}"></label>
-    <button class="btn sec" data-act="addlog" data-id="${esc(c.id)}">Enregistrer le suivi</button>
-  </div>
+  ${prospectForm(c)}
+  ${visitForm(c,k)}
   <div class="card"><b>Historique</b><div class="rows">${
-    [...logs.map(l=>({d:l.date,h:`<div class="row"><div class="main"><b>${esc(l.type)}</b><small>${esc(l.note||'')}</small></div><div class="end muted num">${dShort(l.date)}</div></div>`})),
+    [...logs.map(l=>({d:l.date,h:logRow(l)})),
      ...k.os.slice().reverse().slice(0,12).map(o=>({d:o.date,h:orderRow(o,false)}))].sort((a,b)=>a.d<b.d?1:-1).map(x=>x.h).join('')||'<div class="empty">Rien pour le moment.</div>'}</div></div>
   ${c.note?`<p class="muted" style="margin:0;font-size:13px">Note du fichier de suivi : ${esc(c.note)}</p>`:''}`);
 }
@@ -1088,7 +1156,7 @@ document.addEventListener('click',e=>{
       const over=lines.find(l=>l.qty>avail(l.pid));if(over){lines.forEach(l=>{if(l.qty>avail(l.pid))cart.q[l.pid]=Math.floor(avail(l.pid)*2)/2});toast('Le stock a changé : '+P(over.pid).name+' n\'a plus que '+fq(avail(over.pid))+' caisse(s). Quantité ajustée, vérifie et enregistre.');renderView();return}
       const date=$('#cdate').value||today();
       const o={id:uid(),cid:cart.cid,vend:S.vendor,date,pay:cart.pay,lines,status:cart.deliv,paidAt:cart.pay==='credit'?null:date,note:($('#cnote').value||'').trim(),cname:(C(cart.cid)||{}).name||'',src:'app',createdAt:new Date().toISOString(),gps:recentFix(),offline:cart.offline||undefined};
-      S.orders.push(o);const c=C(cart.cid);if(c.status==='prospect'){c.status='client';op('client.update',{id:c.id,status:'client'})}
+      S.orders.push(o);const c=C(cart.cid);if(c.status==='prospect'||c.stage==='perdu'){c.status='client';c.stage='client';c.convertedAt=today();op('client.update',{id:c.id,status:'client',stage:'client',convertedAt:c.convertedAt})}
       op('vente.creee',o);
       const pts=orderPts(o);cart=null;
       toast(o.pay==='credit'?`Vente enregistrée · ${fp(pts)} pts en attente de paiement`:`Vente enregistrée · ${fp(pts)} pts dès que la caisse confirme`);
@@ -1103,10 +1171,17 @@ document.addEventListener('click',e=>{
       if(resteDu(o)<=0){o.paidAt=today();op('vente.payee',{id,at:o.paidAt});const st=ptsState(o);closeSheet();toast(st==='aconfirmer'?`Crédit soldé · ${fp(orderPts(o))} pts après confirmation de la caisse`:st==='valide'?`Crédit soldé · +${fp(orderPts(o))} pts validés`:'Crédit soldé · après 15 jours, pas de points')}
       else{closeSheet();const inT=days(o.date,today())<=DELAI;toast(`Acompte de ${fmt(amt)} HTG · ${inT?'+'+fp(orderPts(o)*amt/orderAmt(o))+' pts après confirmation':'hors délai, pas de points'} · reste ${fmt(resteDu(o))} HTG`)}
       renderView();break}
+    case 'pstage':{document.querySelectorAll('#pst button').forEach(b=>b.classList.toggle('on',b===t));const d=$('#pstd');if(d)d.textContent=(STAGES.find(x=>x[0]===t.dataset.s)||[])[2]||'';break}
+    case 'psave':{const c=C(id),b=document.querySelector('#pst .on'),st=b?b.dataset.s:stageOf(c);
+      const u={id:c.id,stage:st,four:$('#pfour').value.trim(),pot:$('#ppot').value===''?null:+$('#ppot').value,huiles:$('#phuiles').value.trim(),frein:$('#pfrein').value,levier:$('#plev').value};
+      if(st!==stageOf(c))u.stageAt=today();Object.assign(c,u);op('client.update',u);toast('Parcours enregistré : '+(STAGE_L[st]||st));clientSheet(id);if(tab!=='sell')renderView();break}
     case 'ltype':document.querySelectorAll('#ltype button').forEach(b=>b.classList.toggle('on',b===t));break;
     case 'addlog':{const c=C(id);const type=(document.querySelector('#ltype .on')||{}).dataset?.t||'Visite';
-      const l={date:today(),type,note:$('#lnote').value.trim(),gps:recentFix()};c.logs=c.logs||[];c.logs.push(l);c.next=$('#lnext').value||null;
-      op('client.suivi',{cid:id,...l,next:c.next});toast('Suivi enregistré');clientSheet(id);if(tab!=='sell')renderView();break}
+      const res=$('#lres').value;if(!res){toast('Choisis le résultat de la visite');break}
+      const action=$('#laction').value.trim(),next=$('#lnext').value||null;if(!action&&res!=='Refus'){toast('Indique la prochaine action (ce que tu feras ensuite)');break}
+      const l={date:today(),type,but:$('#lbut').value,res,note:$('#lnote').value.trim(),action,next,gps:recentFix()};c.logs=c.logs||[];c.logs.push(l);c.next=next;c.action=action;
+      let upd=null;if(c.status==='prospect'){const st=stageOf(c);if(st==='identifie'){c.stage='contacte';upd={id:c.id,stage:'contacte',stageAt:today()}}else if(res==='Intéressé'&&st==='contacte'){c.stage='interesse';upd={id:c.id,stage:'interesse',stageAt:today()}}}
+      op('client.suivi',{cid:id,...l});if(upd)op('client.update',upd);toast('Visite enregistrée');clientSheet(id);if(tab!=='sell')renderView();break}
     case 'newclient':newClientSheet();break;
     case 'askrelogin':reloginSheet();break;
     case 'cgps':{const c=C(id),m2=$('#gpsmsg');if(m2)m2.innerHTML='<small class="muted">Recherche de la position…</small>';
@@ -1219,9 +1294,10 @@ function dirModel(){
   const geo={},meta={...(d.clients_meta||{})},vol={...(d.volumes_hist||{})},visits=[],lim120=iso(Date.now()-120*864e5);
   (d.ops||[]).forEach(op=>{const p=op.payload||{};
     if(op.type==='client.cree'){meta[p.id]={name:p.name,vendor:op.vendor,prospect:p.status==='prospect',zone:p.zone||'',phone:p.phone||''};if(p.lat!=null)geo[p.id]={lat:p.lat,lng:p.lng,at:p.gpsAt}}
-    else if(op.type==='client.update'){if(p.lat!=null)geo[p.id]={lat:p.lat,lng:p.lng,at:p.gpsAt};if(p.status&&meta[p.id])meta[p.id].prospect=p.status==='prospect'}
+    else if(op.type==='client.update'){if(p.lat!=null)geo[p.id]={lat:p.lat,lng:p.lng,at:p.gpsAt};if(p.status&&meta[p.id])meta[p.id].prospect=p.status==='prospect';if(meta[p.id])['stage','four','huiles','pot','frein','levier','convertedAt'].forEach(k=>{if(p[k]!==undefined)meta[p.id][k]=p[k]})}
     else if(op.type==='vente.creee'){if(p.date>=lim120)vol[p.cid]=(vol[p.cid]||0)+(p.lines||[]).reduce((s2,l)=>s2+(+l.qty||0),0);if(p.gps)visits.push({vendor:op.vendor,date:p.date,cid:p.cid,lat:p.gps[0],lng:p.gps[1],kind:'Vente',amt:oAmt(p)})}
-    else if(op.type==='client.suivi'&&p.gps)visits.push({vendor:op.vendor,date:p.date,cid:p.cid,lat:p.gps[0],lng:p.gps[1],kind:p.type||'Suivi'});
+    if(op.type==='client.suivi'&&meta[p.cid]){meta[p.cid].nlog=(meta[p.cid].nlog||0)+1;if(p.action!==undefined){meta[p.cid].action=p.action;meta[p.cid].next=p.next}}
+    if(op.type==='client.suivi'&&p.gps)visits.push({vendor:op.vendor,date:p.date,cid:p.cid,lat:p.gps[0],lng:p.gps[1],kind:p.type||'Suivi'});
   });
   return {geo,meta,vol,visits,grid,obj,cib,orders:Object.values(orders),histO:(d.hist_orders||[]).filter(o=>!orders[o.id]).map(o=>({...o,lines:o.lines.map(l=>({...l,pts:l.pts??(+(grid[l.pid]||{}).pts||0)}))})),excelAu:d.excel_au||null,names,newClients,qbo:d.qbo,cost,hist:d.historique||[],remu,vp,mouv:d.mouvements||[],dettes:d.dettes_fournisseurs||[],objMarge:+remu.marge_min||125000,nouv:d.nouveaux_clients||[],cibN:Object.fromEntries((d.objectifs||[]).map(o=>[o.ym,o.nouveaux_clients!=null?+o.nouveaux_clients:10]))};
 }
@@ -1447,7 +1523,7 @@ function rvWeek(M,v,mon){
    +`<tr><td><b>Ventes saisies le jour même</b></td><td class="n">100 %</td><td class="n"><b>${W.saisieN?Math.round(W.saisie/W.saisieN*100)+' %':'—'}</b></td><td class="n">—</td><td class="n">—</td><td class="n">—</td>${rvFeuCell(W.saisieN?rvLight(W.saisie,W.saisieN):null)}</tr>`;
   const daysRow=[];for(let d=mon;d<=sat;d=addDays(d,1)){if(!isWork(d)){daysRow.push(`<td class="c" style="color:#8a93a6">${dShort(d)}<br><small>non travaillé</small></td>`);continue}if(d>t){daysRow.push(`<td class="c" style="color:#8a93a6">${dShort(d)}<br><small>à venir</small></td>`);continue}const F=rvFeu(M,v,d);daysRow.push(`<td class="c" style="background:${rvCol[F.worst][1]}">${dShort(d)}<br>${rvDot(F.f1)}${rvDot(F.f2)}${rvDot(F.f3)}<br><small>${fp(F.pts)} pts · ${F.visits} vis.</small></td>`)}
   const due=W.open.map(o=>({o,due:addDays(o.date,DELAI)})).filter(x=>x.due<=addDays(sat,7)).sort((a,b)=>a.due<b.due?-1:1).slice(0,10);
-  const pros=Object.entries(M.meta).filter(([id,m])=>m.vendor===v&&m.prospect).slice(0,4);
+  const SO={offre:0,interesse:1,contacte:2,identifie:3},mst=m=>m.stage&&m.stage!=='client'?m.stage:(m.nlog?'contacte':'identifie');const allP=Object.entries(M.meta).filter(([id,m])=>m.vendor===v&&m.prospect&&mst(m)!=='perdu');const pipe={};allP.forEach(([,m])=>{const k=mst(m);pipe[k]=(pipe[k]||0)+1});const pros=allP.sort((a,b)=>SO[mst(a[1])]-SO[mst(b[1])]).slice(0,5);
   return `<div class="rvpage">${rvHead('Revue de la semaine · '+esc(v),'Semaine du '+dShort(mon)+' au '+dShort(sat))}
   <h1>Revue de la semaine — ${esc(v)}</h1><p class="lead">Samedi, 15 à 20 minutes. Les chiffres sont remplis par l’application (ventes Excel jusqu’au ${M.excelAu?dShort(M.excelAu):'—'} et ventes saisies dans l’app). On commence par ce qui a marché.</p>
   <table class="rvt"><tr><th>Jours travaillés</th><th>Objectif du mois</th><th>Revue faite le</th></tr><tr><td>${W.days} / ${wdW}</td><td>${obj} pts validés · ≥ ${M.remu.pct_paye_min} % payé sous 15 j</td><td>……/……/20……</td></tr></table>
@@ -1462,7 +1538,7 @@ function rvWeek(M,v,mon){
   <h2>5. Mes stratégies pour développer mon portefeuille</h2>${RV_LEVIERS}
   <h2>5.1 Un client veut une huile que nous n’avons pas : comment je garde la vente</h2><table class="rvt"><tr><th>Client</th><th>Huile demandée</th><th>Ce que j’ai proposé à la place, et mon argument</th><th>Résultat</th></tr>${rvBlank(2,4)}</table>
   <h2>5.2 Des clients qui achètent toujours la même huile : laquelle je leur fais essayer</h2><table class="rvt"><tr><th>Client</th><th>Ce qu’il achète (60 j)</th><th>Huile à lui faire essayer</th><th>Mon levier</th><th>Je passe le</th></tr>${rvMono(M,v).map(x=>`<tr><td>${esc(x.nom)}</td><td>${esc((M.grid[x.pid]||{}).name||x.pid)} · ${fq(x.q)} c.</td><td></td><td></td><td></td></tr>`).join('')}${rvBlank(Math.max(1,3-rvMono(M,v).length))}</table>
-  <h2>5.3 Des prospects à ouvrir : pourquoi ils n’achètent pas encore, et mon levier</h2><table class="rvt"><tr><th>Prospect</th><th>Zone · téléphone</th><th>Pourquoi il n’achète pas encore</th><th>Mon levier</th><th>Prochaine étape et date</th></tr>${pros.map(([id,m])=>`<tr><td>${esc(m.name)}</td><td>${esc([m.zone,m.phone].filter(Boolean).join(' · '))}</td><td></td><td></td><td></td></tr>`).join('')}${rvBlank(Math.max(1,3-pros.length))}</table>
+  <h2>5.3 Des prospects à ouvrir : pourquoi ils n’achètent pas encore, et mon levier</h2><p class="note" style="margin:0 0 4px">Parcours : ${['identifie','contacte','interesse','offre'].map(k=>STAGE_L[k]+' '+(pipe[k]||0)).join(' · ')} · devenus clients ce mois : ${Object.values(M.meta).filter(m=>m.vendor===v&&m.convertedAt&&m.convertedAt.slice(0,7)===sat.slice(0,7)).length}</p><table class="rvt"><tr><th>Prospect</th><th>Étape</th><th>Pourquoi il n’achète pas encore</th><th>Mon levier</th><th>Prochaine étape et date</th></tr>${pros.map(([id,m])=>`<tr><td>${esc(m.name)}<br><small>${esc([m.zone,m.phone].filter(Boolean).join(' · '))}</small></td><td>${esc(STAGE_L[mst(m)]||'')}</td><td>${esc(m.frein||'')}</td><td>${esc(m.levier||'')}</td><td>${esc(m.action||'')}${m.next?' · '+dShort(m.next):''}</td></tr>`).join('')}${rvBlank(Math.max(1,3-pros.length))}</table>
   <h2>6. Mes 3 engagements pour la semaine prochaine</h2><table class="rvt"><tr><th style="width:24px">N°</th><th>Engagement (quoi, combien, chez qui)</th><th>Cible</th><th>Pour quand</th></tr><tr style="height:30px"><td>1</td><td></td><td></td><td></td></tr><tr style="height:30px"><td>2</td><td></td><td></td><td></td></tr><tr style="height:30px"><td>3</td><td></td><td></td><td></td></tr></table>
   <h2>7. Les engagements de la semaine passée</h2><table class="rvt"><tr><th>Engagement</th><th style="width:70px">Tenu ?</th><th>Ce que j’en retiens</th></tr><tr style="height:26px"><td></td><td>Oui / Non</td><td></td></tr><tr style="height:26px"><td></td><td>Oui / Non</td><td></td></tr><tr style="height:26px"><td></td><td>Oui / Non</td><td></td></tr></table>
   <h2>8. Direction</h2><table class="rvt"><tr style="height:30px"><td class="lab">Réussite que je reconnais</td><td></td></tr><tr style="height:30px"><td class="lab">Décision ou appui (prix, relance d’un client, terrain)</td><td></td></tr><tr style="height:30px"><td class="lab">Signatures</td><td>Vendeur : ………………………… Direction : …………………………</td></tr></table></div>`}
